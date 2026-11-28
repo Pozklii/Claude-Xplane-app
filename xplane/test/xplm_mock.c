@@ -35,7 +35,8 @@ static void init(void) {
         "sim/graphics/scenery/sun_pitch_degrees","sim/graphics/scenery/sun_heading_degrees",
         "sim/flightmodel2/controls/flap1_deploy_ratio",0};   // acf_size_x/z deliberately missing
     const char *ints[] = {"sim/time/paused","sim/graphics/view/view_type","sim/graphics/VR/enabled",
-        "sim/flightmodel/failures/onground_any","sim/aircraft/engine/acf_num_engines",0};
+        "sim/flightmodel/failures/onground_any","sim/aircraft/engine/acf_num_engines",
+        "sim/cockpit2/autopilot/servos_on","sim/cockpit/autopilot/autopilot_mode",0};
     for (int i = 0; dbl[i]; i++) add(dbl[i], 4);
     for (int i = 0; flt[i]; i++) add(flt[i], 2);
     for (int i = 0; ints[i]; i++) add(ints[i], 1);

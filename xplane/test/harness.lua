@@ -132,7 +132,8 @@ else
         "sim/aircraft/view/acf_peX", "sim/aircraft/view/acf_peY", "sim/aircraft/view/acf_peZ",
         "sim/aircraft/weight/acf_m_max", "sim/time/paused", "sim/graphics/view/view_type", "sim/graphics/VR/enabled",
         "sim/joystick/joystick_axis_values", "sim/flightmodel/failures/onground_any",
-        "sim/flightmodel/forces/g_nrml" }) do known[n] = true store[n] = 0 end
+        "sim/flightmodel/forces/g_nrml", "sim/cockpit2/autopilot/servos_on",
+        "sim/cockpit/autopilot/autopilot_mode" }) do known[n] = true store[n] = 0 end
     function XPLMFindDataRef(n) if known[n] then return n end return nil end
     function XPLMGetDatai(r) return math.floor(store[r]) end
     function XPLMGetDataf(r) return store[r] end
@@ -208,6 +209,7 @@ if mode == "ffi" then
 end
 set_f("sim/operation/misc/frame_rate_period", 1 / 30)
 set_i("sim/graphics/view/view_type", 1026)
+set_i("sim/cockpit2/autopilot/servos_on", 1) -- the autopilot flying, so auto-start may start
 push_aircraft()
 
 -- settings from when the script was called cinematic_view.lua
@@ -292,7 +294,9 @@ local function ini_text()
 end
 local stats = { shots = {}, cam_frames = 0, cockpit_frames = 0, min_dist = 1e9, max_dist = 0, below_ground = 0,
     too_close = 0, cruise_ground_trackside = 0, focus_frames = 0, focus_off = 0, focus_kept = 0, focus_back = 0,
-    overzoom = 0 }
+    overzoom = 0, glides = 0, glide_rate = 0, glide_over = 0, glide_jump = 0 }
+-- the camera last frame, for following glides
+local glide_prev = {}
 local S_expected = 0.9 * 78000 ^ (1 / 3)
 -- generated shots, as they start
 local orbiting_shots, cockpit_shots = {}, {}
@@ -370,7 +374,31 @@ local function frame(dt)
             end
             -- how fast the picture moves: an orbiting camera going round the
             -- aircraft, a trackside camera turning, both magnified by zoom
-            if measuring and sh and prev and prev.shot == sh and T - sh.t0 > 0.2 then
+            -- glides: the camera flies on from where it was, round the aircraft at
+            -- the glide pace (in the frame that turns with its track), no jumps
+            do
+                local track = math.sqrt(ac.vx * ac.vx + ac.vz * ac.vz) > 3 and math.deg(math.atan2(ac.vx, -ac.vz)) or ac.psi
+                local th = math.rad(track)
+                local gx, gz = cam.x - ac.x, cam.z - ac.z
+                local rr, ra, ru = gx * math.cos(th) + gz * math.sin(th), -gx * math.sin(th) + gz * math.cos(th), cam.y - ac.y
+                local rl = math.sqrt(rr * rr + ra * ra + ru * ru)
+                local gliding = CVt.glide ~= nil and CVt.glide.dur ~= nil
+                local q = glide_prev
+                -- (a glide's own frames, from the old shot's last, to the new shot's first after it:
+                -- not a cut that ends one early, on a change of mode, say)
+                if (gliding or (q.gliding and q.shot == CVt.shot)) and q.rl and math.abs(q.T - (T - dt)) < 1e-6 then
+                    local dot = (rr * q.rr + ru * q.ru + ra * q.ra) / (rl * q.rl)
+                    local rate = math.deg(math.acos(math.max(-1, math.min(1, dot)))) / dt
+                    local limit = 40 * CVt.shot.pace * 1.6 + 5
+                    stats.glide_rate = math.max(stats.glide_rate, rate / limit)
+                    if rate > limit then stats.glide_over = stats.glide_over + 1 end
+                    stats.glide_jump = math.max(stats.glide_jump, math.abs(math.log(rl / q.rl)))
+                end
+                if gliding and CVt.glide ~= q.glide then stats.glides = stats.glides + 1 end
+                glide_prev = { rr = rr, ru = ru, ra = ra, rl = rl, T = T, gliding = gliding,
+                    glide = gliding and CVt.glide or q.glide, shot = CVt.shot }
+            end
+            if measuring and sh and prev and prev.shot == sh and T - sh.t0 > 0.2 and not (CVt.glide and CVt.glide.dur) then
                 if sh.def.id == "orbiting" then
                     local a = math.rad(-sh.hdg)
                     local rx, ry, rz = cam.x - ac.x, cam.y - ac.y, cam.z - ac.z
@@ -946,6 +974,35 @@ if lib then
     command("toggle")
     lib.mock_set_cloud(1, 0, 0, 0)
     set_mode("mixed")
+
+    -- 10i. glides: now and then the camera flies from one outside shot to the next
+    local function toggle_option(label)
+        command("settings")
+        local w = next(windows)
+        imgui_clicks[label] = true
+        _G[w.builder](w, 0, 0)
+        imgui_clicks = {}
+        command("settings")
+    end
+    ac.x, ac.z, ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = 0, 0, 3000, 3000, 120, 0, 0, 2, 0, 90, false
+    toggle_option("Fades") -- (off: outside shots follow straight on from each other)
+    set_mode("outside")
+    local glides_before = stats.glides
+    command("toggle")
+    seconds(800)
+    command("toggle")
+    print(string.format("  glides: %d in 800 s of outside shots; fastest %.2f of the glide pace, largest in-or-out step %.3f",
+        stats.glides - glides_before, stats.glide_rate, stats.glide_jump))
+    check(stats.glides - glides_before >= 3, "glides happen between outside shots: " .. (stats.glides - glides_before))
+    toggle_option("Glide between some shots") -- off
+    glides_before = stats.glides
+    command("toggle")
+    seconds(200)
+    command("toggle")
+    check(stats.glides == glides_before, "none with gliding turned off")
+    toggle_option("Glide between some shots")
+    toggle_option("Fades")
+    set_mode("mixed")
     -- back to parked on the ground for the tests that follow
     ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.onground = 2.5, 2.5, 0, 0, 0, 0, 0, true
     seconds(2)
@@ -1149,7 +1206,8 @@ for _, l in ipairs({ "Cycle shot types", "Zoom in", "Zoom out", "never starts", 
     check(not labels:find(l, 1, true), "window no longer has " .. l)
 end
 for _, l in ipairs({ "Start / stop", "Next shot", "Hold shot", "Auto-start on/off", "This window",
-    "Camera speed", "Panning speed", "Letterbox bars", "Fades", "Window seat shots", "Cockpit shots in cloud" }) do
+    "Camera speed", "Panning speed", "Letterbox bars", "Fades", "Window seat shots", "Cockpit shots in cloud",
+    "Glide between some shots", "Only when the autopilot's on, or parked", "Preview##seat", "Further back", "Nearer window" }) do
     check(labels:find(l, 1, true), "window shows " .. l)
 end
 check(not labels:find("Caption"), "no captions option")
@@ -1319,6 +1377,28 @@ end
 check(window_shots >= 1 and window_shots <= 0.4 * (#cockpit_shots - first_cockpit) and window_bad == 0,
     string.format("window seat shots: behind the wing's leading edge, looking straight out of the window (%d of %d cockpit shots, %d off)",
         window_shots, #cockpit_shots - first_cockpit, window_bad))
+-- moving the window seat for this aircraft, in a held window seat shot
+click("Preview##seat")
+seconds(1)
+check(CVt.active and CVt.hold and CVt.shot and CVt.shot.window, "Preview holds a window seat shot")
+local hx0, hz0 = get_f("sim/graphics/view/pilots_head_x"), get_f("sim/graphics/view/pilots_head_z")
+imgui_clicks["##seat_back"] = 2 build() imgui_clicks = {}
+imgui_clicks["##seat_near"] = 0.3 build() imgui_clicks = {}
+seconds(0.5)
+local hx1, hz1 = get_f("sim/graphics/view/pilots_head_x"), get_f("sim/graphics/view/pilots_head_z")
+check(math.abs(hz1 - hz0 - 2) < 1e-3 and math.abs(math.abs(hx1) - math.abs(hx0) - 0.3) < 1e-3,
+    string.format("the seat moves back and nearer the window while it shows (%.2f, %.2f)", hz1 - hz0, math.abs(hx1) - math.abs(hx0)))
+seconds(2)
+check(ini_text():find("seat:Test A320.acf = 0.30 2.0", 1, true), "and it's kept for this aircraft:\n" .. ini_text())
+seconds(30)
+check(CVt.shot and CVt.shot.window, "held until it's let go")
+click("Reset##seat")
+seconds(0.5)
+check(math.abs(get_f("sim/graphics/view/pilots_head_z") - hz0) < 1e-3 and math.abs(get_f("sim/graphics/view/pilots_head_x") - hx0) < 1e-3,
+    "Reset puts the seat back")
+seconds(2)
+check(not ini_text():find("seat:Test A320.acf", 1, true), "and forgets it")
+command("toggle")
 click("Window seat shots")
 first_cockpit = #cockpit_shots
 command("toggle")
@@ -1331,6 +1411,47 @@ seconds(2)
 check(ini_text():find("window_seat = false", 1, true), "and that's saved")
 click("Window seat shots")
 set_mode("mixed")
+
+-- 14d. auto-start waits until it's safe: the autopilot flying, or parked
+ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.onground = 3000, 3000, 120, 0, 0, false
+set_i("sim/cockpit2/autopilot/servos_on", 0)
+MOUSE_X = MOUSE_X + 40
+seconds(126)
+check(not CVt.active, "hand-flying, it doesn't start by itself")
+widgets = {}
+build()
+check(table.concat(widgets, "|"):find("waiting for the autopilot, or parking", 1, true), "and the window says what it's waiting for")
+set_i("sim/cockpit2/autopilot/servos_on", 1)
+seconds(2) -- (input in its first second doesn't end it)
+check(CVt.active and CVt.reason == "afk", "with the autopilot on, it starts")
+tap(0x41)
+seconds(1)
+set_i("sim/cockpit2/autopilot/servos_on", 0)
+set_i("sim/cockpit/autopilot/autopilot_mode", 1)
+seconds(126)
+check(not CVt.active, "the flight director alone isn't the autopilot")
+set_i("sim/cockpit/autopilot/autopilot_mode", 2)
+seconds(2)
+check(CVt.active, "the older autopilot mode dataref counts too")
+tap(0x41)
+seconds(1)
+set_i("sim/cockpit/autopilot/autopilot_mode", 0)
+ac.y, ac.agl, ac.vx, ac.onground = 2.5, 2.5, 0, true
+seconds(126)
+check(CVt.active, "parked, it starts")
+tap(0x41)
+seconds(1)
+ac.y, ac.agl, ac.vx, ac.onground = 3000, 3000, 120, false
+click("Only when the autopilot's on, or parked")
+seconds(126)
+check(CVt.active, "with that turned off, it starts while hand-flying too")
+tap(0x41)
+seconds(1)
+click("Only when the autopilot's on, or parked")
+set_i("sim/cockpit2/autopilot/servos_on", 1)
+seconds(2)
+check(ini_text():find("afk_safe_only = true", 1, true), "the option is saved")
+ac.y, ac.agl, ac.vx, ac.onground = 2.5, 2.5, 0, true
 command("settings")
 
 -- 15. settings window
@@ -1407,6 +1528,11 @@ for id, ps in pairs(per_shot) do
     print(string.format("  %-9s frames %5d  max off-axis (x zoom) %5.1f deg  dist %6.1f..%6.1f m  zoom<=%.2f  |roll|<=%.1f",
         id, ps.n, ps.ang, ps.dmin, ps.dmax, ps.zmax, ps.rollmax))
     check(ps.ang < 40, id .. " keeps the aircraft in frame")
+end
+if mode == "ffi" then
+    check(stats.glides > 0, "glides came up")
+    check(stats.glide_over == 0, "glides keep to their pace (fastest " .. stats.glide_rate .. " of it)")
+    check(stats.glide_jump < 0.1, "and never jump in or out: " .. stats.glide_jump)
 end
 check(stats.overzoom == 0, "zooming past 4x stops at the aircraft three times the picture's width (" .. stats.overzoom .. " frames over)")
 local kinds = 0

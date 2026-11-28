@@ -44,7 +44,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.1"
+local VERSION = "3.2"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -69,6 +69,7 @@ end
 local DEFAULTS = {
     afk_enabled = true,           -- start by itself when you're away
     afk_timeout = 120,            -- seconds without input before it starts
+    afk_safe_only = true,         -- start by itself only with the autopilot on, or parked
     mode = "mixed",               -- "mixed", "outside" or "cockpit"
     cockpit_share = 30,           -- % of shots in the cockpit in mixed mode
     shot_min = 7,                 -- shortest shot, seconds
@@ -77,6 +78,7 @@ local DEFAULTS = {
     pan_pace = 0.5,               -- panning speed: how fast cameras turn (0.1 to 2)
     letterbox = true,             -- cinema bars top and bottom
     fades = true,                 -- dip to black between some shots
+    glide = true,                 -- now and then fly from one outside shot to the next
     window_seat = true,           -- cockpit shots include a passenger's window seat
     cloud_cockpit = true,         -- in thick cloud, cockpit shots until out of it
     manual_exit_on_input = false, -- any input also ends a cinematic you started yourself
@@ -100,6 +102,10 @@ for k, v in pairs(DEFAULTS) do settings[k] = v end
 -- Aircraft sizes set by hand, by aircraft file, saved in the ini as
 -- "size:<file> = <metres>".
 local aircraft_sizes = {}
+
+-- Window seats moved by hand, by aircraft file (metres nearer the window and
+-- further back), saved in the ini as "seat:<file> = <nearer> <back>".
+local seat_adjust = {}
 
 local function settings_path(name)
     local dir = SCRIPT_DIRECTORY or ""
@@ -136,6 +142,11 @@ local function load_settings()
     for line in f:lines() do
         local plane, metres = line:match("^size:(.-)%s*=%s*([%d%.]+)%s*$")
         if plane and tonumber(metres) then aircraft_sizes[plane] = tonumber(metres) end
+        local seat, near, back = line:match("^seat:(.-)%s*=%s*([%-%d%.]+)%s+([%-%d%.]+)%s*$")
+        if seat and tonumber(near) and tonumber(back) then
+            seat_adjust[seat] = { near = math.max(-0.8, math.min(0.8, tonumber(near))),
+                back = math.max(-8, math.min(8, tonumber(back))) }
+        end
         local key, value = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
         local default = key and DEFAULTS[key]
         if default ~= nil then
@@ -166,6 +177,13 @@ local function save_settings()
     table.sort(planes)
     for _, plane in ipairs(planes) do
         f:write("size:", plane, " = ", string.format("%.1f", aircraft_sizes[plane]), "\n")
+    end
+    local seats = {}
+    for plane in pairs(seat_adjust) do seats[#seats + 1] = plane end
+    table.sort(seats)
+    for _, plane in ipairs(seats) do
+        local a = seat_adjust[plane]
+        f:write("seat:", plane, " = ", string.format("%.2f %.1f", a.near, a.back), "\n")
     end
     f:close()
 end
@@ -434,6 +452,9 @@ local CV = {
     sun_h = 0, sun_p = 45,  -- the sun's heading (degrees true) and height
     in_cloud = false,       -- the aircraft is inside a cloud layer
     prefer_close = false,   -- terrain hid the last outside shot: a close one next
+    glide = nil,            -- a glide from the last shot's camera to this one's: { from, t0, dur }
+    last_cam = nil,         -- where the outside camera last was, to glide from
+    force_window = false,   -- the next cockpit shot is a window seat (Preview)
 }
 
 local function now()
@@ -491,6 +512,10 @@ local function aircraft_key()
         or (type(PLANE_ICAO) == "string" and PLANE_ICAO ~= "" and PLANE_ICAO) or "aircraft"
     return (key:gsub("[\r\n=]", ""))
 end
+
+-- How far the window seat is moved for this aircraft (zero if it isn't).
+local NO_SEAT_ADJUST = { near = 0, back = 0 }
+local function seat_for_aircraft() return seat_adjust[aircraft_key()] or NO_SEAT_ADJUST end
 
 -- The size shots are framed and kept clear by: set for this aircraft, or worked out.
 local function current_size()
@@ -568,10 +593,12 @@ local function aircraft_top(c) return c.y + 0.1 * c.size + 1 end
 -- all there is to see is what the aircraft's own lights show, shots stay close.
 ------------------------------------------------------------------------------
 
+local light, light_plan, light_side, find_cloud_layers, read_floats, watch_cloud, cloud_keeps_inside
+do
 local GOLDEN_LOW, GOLDEN_HIGH = -6, 14 -- sun heights (degrees) for golden hour; night below
 
 -- "golden", "night" or "day", with the sun's heading (degrees true) and height.
-local function light()
+function light()
     if not (R.sun_pitch and R.sun_heading) then return "day", 0, 45 end
     local h, p = gf(R.sun_heading), gf(R.sun_pitch)
     if p < GOLDEN_LOW then return "night", h, p end
@@ -581,14 +608,14 @@ end
 
 -- In golden hour, for most outside shots: where the camera goes for the
 -- light, as its bearing from the aircraft, and whether it looks into the sun.
-local function light_plan()
+function light_plan()
     if CV.light ~= "golden" or math.random() > 0.65 then return nil end
     if math.random() < 0.55 then return { bearing = CV.sun_h + 180, into_sun = true } end
     return { bearing = CV.sun_h, into_sun = false }
 end
 
 -- Which side of the flight path (1 right, -1 left) a camera standing by it takes.
-local function light_side(c)
+function light_side(c)
     local plan = light_plan()
     local right = plan and sin(rad(plan.bearing - c.track)) or 0
     if abs(right) < 0.2 then return M.sign() end
@@ -613,7 +640,7 @@ local CLOUD_SETS = {
 }
 local CLOUD = { check_t = -100 }
 
-local function find_cloud_layers()
+function find_cloud_layers()
     for _, set in ipairs(CLOUD_SETS) do
         local b, t, c = XP.find(set[1]), XP.find(set[2]), XP.find(set[3])
         if b and t and c then
@@ -625,7 +652,6 @@ local function find_cloud_layers()
     log("found no cloud layers to check, so outside shots don't avoid cloud")
 end
 
-local read_floats
 do
 local float_buf
 
@@ -666,7 +692,7 @@ local function cloud_around()
 end
 
 -- Each frame: in cloud once it has been inside for 2 s, out after 3 s clear.
-local function watch_cloud(t)
+function watch_cloud(t)
     if not CLOUD.base or t - CLOUD.check_t < 0.5 then return end
     CLOUD.check_t = t
     local around = cloud_around()
@@ -690,7 +716,8 @@ local function watch_cloud(t)
 end
 
 -- Whether cloud is keeping the shots in the cockpit.
-local function cloud_keeps_inside() return CV.in_cloud and settings.cloud_cockpit end
+function cloud_keeps_inside() return CV.in_cloud and settings.cloud_cockpit end
+end
 
 ------------------------------------------------------------------------------
 -- Shots, generated
@@ -825,6 +852,12 @@ local ORBITING = {
         -- lined up with the low sun: looking into it, the camera's height puts
         -- the sun a little above the aircraft, inside the letterbox; with the
         -- sun behind it, not from high up
+        -- gliding in from the last shot: starting not far round from it
+        local g = CV.glide
+        if g and g.az and not plan and not s.def.reveal then
+            s.az0 = g.az + M.sign() * M.rand(25, 70)
+            s.el0 = M.clamp(g.el + M.rand(-15, 15), el[1], el[2])
+        end
         if plan and plan.into_sun then
             local vt = deg(math.atan(fov_tan() / 2.39 / s.zoom)) -- half the picture's height
             s.el0 = M.clamp(M.rand(0.1, 0.5) * vt - CV.sun_p, el[1], 30)
@@ -1215,7 +1248,8 @@ local COCKPIT = {
         local side = e.seat ~= 0 and e.seat or M.sign() -- the pilot's side: -1 left
         s.dx, s.dy, s.dz = 0, 0, 0
         local r = math.random()
-        if settings.window_seat and math.random() < 0.18 then
+        if CV.force_window or (settings.window_seat and math.random() < 0.18) then
+            CV.force_window = false
             -- a passenger's window seat a little behind the wing's leading
             -- edge, looking straight out of the window at the wing, barely
             -- turning, so the view stays outside rather than in the cabin.
@@ -1228,7 +1262,7 @@ local COCKPIT = {
             s.dy = -0.1
             s.dz = 0.06 * S - e.z
             s.psi0, s.the = out * M.rand(84, 96), M.rand(-6, -2)
-            s.window = true
+            s.window, s.out = true, out
         elseif r < 0.3 then
             -- forward through the windscreen
             s.psi0, s.the = M.rand(-15, 15), M.rand(-8, -2)
@@ -1255,7 +1289,12 @@ local COCKPIT = {
         s.psi0 = s.psi0 - s.dpsi / 2
     end,
     update = function(s, e, t)
-        return s.dx, s.dy, s.dz, s.psi0 + s.dpsi * M.ease(t / s.duration), s.the, 0
+        local dx, dz = s.dx, s.dz
+        if s.window then -- (moved by hand for this aircraft, live)
+            local adj = seat_for_aircraft()
+            dx, dz = dx + s.out * adj.near, dz + adj.back
+        end
+        return dx, s.dy, dz, s.psi0 + s.dpsi * M.ease(t / s.duration), s.the, 0
     end,
 }
 
@@ -1371,6 +1410,110 @@ local CAM_ZOOM_MAX = 30 -- the most the camera zooms: the shot's own zoom and + 
 local cam_ctx = {}
 local cam_out = { x = 0, y = 0, z = 0, heading = 0, pitch = 0, roll = 0, zoom = 1 }
 
+------------------------------------------------------------------------------
+-- Glides: now and then, instead of cutting from one outside shot to the
+-- next, the camera flies there: round the aircraft (in a frame that turns
+-- with it) and in or out, easing in and out, its look and lens blending from
+-- the old shot's into the new one's. Only between shots that keep their
+-- distance (orbiting, mounted, from below), only when the way round isn't
+-- too far for the camera speed setting, and never through the aircraft or
+-- the ground.
+------------------------------------------------------------------------------
+
+local GLIDES = { orbiting = true, mounted = true, below = true }
+local GLIDE_CHANCE = 0.6
+local glide_camera, remember_camera, glide_start
+do
+local GLIDE_RATE = 40               -- degrees a second round the aircraft, on average, at camera speed 1
+local GLIDE_MIN, GLIDE_MAX = 1.5, 6 -- seconds
+
+-- An offset from the aircraft, in the frame that turns with its track:
+-- right, up, aft.
+local function track_frame(dx, dy, dz, track)
+    local h = rad(track)
+    return dx * cos(h) + dz * sin(h), dy, -dx * sin(h) + dz * cos(h)
+end
+
+-- A camera in round-the-aircraft terms: distance, azimuth (0 behind, 90
+-- right), elevation, and how far its look is off the aircraft.
+local function glide_terms(x, y, z, heading, pitch, ax, ay, az, track)
+    local r, u, a = track_frame(x - ax, y - ay, z - az, track)
+    local d = math.max(sqrt(r * r + u * u + a * a), 0.01)
+    local h, p = M.look_at(x, y, z, ax, ay, az)
+    return { d = d, az = deg(atan2(r, a)), el = deg(math.asin(M.clamp(u / d, -1, 1))),
+        dh = M.wrap180(heading - h), dp = pitch - p }
+end
+
+-- A glide from where the camera was, starting now (with where that was round
+-- the aircraft, for the next shot to start not far from it).
+function glide_start(from)
+    local f = glide_terms(from.x, from.y, from.z, from.heading, from.pitch, from.ax, from.ay, from.az, from.track)
+    return { from = from, t0 = now(), az = f.az, el = f.el }
+end
+
+-- Where the camera was drawn, to glide from.
+function remember_camera(c)
+    local l = CV.last_cam or {}
+    CV.last_cam = l
+    l.x, l.y, l.z, l.heading, l.pitch = cam_out.x, cam_out.y, cam_out.z, cam_out.heading, cam_out.pitch
+    l.roll, l.zoom, l.ax, l.ay, l.az, l.track, l.t = cam_out.roll, cam_out.zoom, c.x, c.y, c.z, c.track, now()
+end
+
+-- Each frame of a glide: the new shot's camera (in cam_out) replaced by one
+-- part of the way there from the old.
+function glide_camera(s, c, t)
+    local g, o = CV.glide, cam_out
+    local to = glide_terms(o.x, o.y, o.z, o.heading, o.pitch, c.x, c.y, c.z, c.track)
+    if not g.dur then
+        local f = g.from
+        g.f = glide_terms(f.x, f.y, f.z, f.heading, f.pitch, f.ax, f.ay, f.az, f.track)
+        g.roll, g.zoom = f.roll, f.zoom
+        -- how far it flies: round (at its widest) and up or down
+        local round = abs(M.wrap180(to.az - g.f.az)) * math.max(cos(rad(g.f.el)), cos(rad(to.el)))
+        local path = sqrt(round * round + (to.el - g.f.el) ^ 2)
+        local ratio = math.max(g.f.d / to.d, to.d / g.f.d)
+        g.dur = math.max(GLIDE_MIN, path / (GLIDE_RATE * s.pace))
+        if g.dur > GLIDE_MAX or ratio > 6 then -- too far round, or in or out: a cut after all
+            CV.glide = nil
+            return
+        end
+        -- nor into the ground on the way: sampled every 8 m or so along it,
+        -- where the aircraft will be
+        local f = g.from
+        local n = M.clamp(math.ceil(sqrt((f.x - o.x) ^ 2 + (f.y - o.y) ^ 2 + (f.z - o.z) ^ 2) / 8), 8, 48)
+        local ahead = {}
+        for i = 1, n do
+            local k = M.ease(i / n)
+            local t_ahead = g.dur * i / n
+            ahead.x, ahead.y, ahead.z = c.x + c.vx * t_ahead, c.y + c.vy * t_ahead, c.z + c.vz * t_ahead
+            local d = math.exp(M.lerp(math.log(g.f.d), math.log(to.d), k))
+            local a, e = rad(g.f.az + M.wrap180(to.az - g.f.az) * k), rad(M.lerp(g.f.el, to.el, k))
+            local px, py, pz = yaw_point(ahead, c.track, sin(a) * cos(e) * d, sin(e) * d, cos(a) * cos(e) * d)
+            local ground = terrain_y(px, py, pz)
+            if ground and ground > py - 1 then
+                CV.glide = nil
+                return
+            end
+        end
+    end
+    local k = (t - g.t0) / g.dur
+    if k >= 1 then
+        CV.glide = nil
+        return
+    end
+    k = M.ease(k)
+    local f = g.f
+    local d = math.exp(M.lerp(math.log(f.d), math.log(to.d), k))
+    local a, e = rad(f.az + M.wrap180(to.az - f.az) * k), rad(M.lerp(f.el, to.el, k))
+    local cx, cy, cz = yaw_point(c, c.track, sin(a) * cos(e) * d, sin(e) * d, cos(a) * cos(e) * d)
+    cx, cy, cz = keep_clear(c, cx, cy, cz)
+    aim(o, cx, cy, cz, c.x, c.y, c.z, g.roll + M.wrap180(o.roll - g.roll) * k,
+        math.exp(M.lerp(math.log(g.zoom), math.log(o.zoom), k)))
+    o.heading = o.heading + f.dh + M.wrap180(to.dh - f.dh) * k
+    o.pitch = o.pitch + M.lerp(f.dp, to.dp, k)
+end
+end
+
 local function on_ground(agl)
     if R.onground then return gi(R.onground) ~= 0 end
     return agl < math.max(3, 0.15 * CV.size)
@@ -1423,6 +1566,7 @@ local function camera_func(pos, losing)
         s.inited = true
     end
     s.def.update(s, c, t_now - s.t0, cam_out)
+    if CV.glide then glide_camera(s, c, t_now) end
     -- terrain in the way: once it has hidden the aircraft for a moment, the
     -- shot is cut short (in the tick)
     if t_now - (s.view_t or -1) >= 0.2 then
@@ -1442,6 +1586,7 @@ local function camera_func(pos, losing)
     -- (focused on the aircraft, or on the part a close camera looks at)
     focus_on(s.aim_x and sqrt((cam_out.x - s.aim_x) ^ 2 + (cam_out.y - s.aim_y) ^ 2 + (cam_out.z - s.aim_z) ^ 2) or dist)
     pos.zoom = M.clamp(cam_out.zoom * CV.user_zoom, 0.4, CAM_ZOOM_MAX)
+    remember_camera(c)
     return 1
 end
 
@@ -1605,6 +1750,7 @@ local function switch_view(kind)
 end
 
 local function begin_shot(def)
+    CV.glide = nil
     -- quicker cuts on takeoff and landing, longer shots in the calm
     local lo, hi = settings.shot_min, settings.shot_max
     local mid = (lo + hi) / 2
@@ -1655,7 +1801,12 @@ local function next_shot(force_fade)
     else
         CV.trans = nil
         CV.fade = 0
+        -- (a glide instead of a cut, now and then, between shots it suits)
+        local from = CV.last_cam
+        local glide = settings.glide and not force_fade and CV.shot and GLIDES[CV.shot.def.id] and GLIDES[def.id]
+            and CV.cam_active and from and now() - from.t < 0.5 and math.random() < GLIDE_CHANCE
         begin_shot(def)
+        if glide then CV.glide = glide_start(from) end
     end
 end
 
@@ -1776,6 +1927,7 @@ local function start(reason)
     CV.input_flag = false
     CV.hold = false
     CV.prefer_close = false
+    CV.glide, CV.last_cam = nil, nil
     zoom_end()
     CV.user_zoom, CV.zoom_target, CV.zoom_from, CV.zoom_limit = 1, 1, 1, ZOOM_MAX
     next_shot(true)
@@ -1790,6 +1942,7 @@ local function stop(reason)
     CV.settle = 0
     CV.expected_view = nil
     CV.hold = false
+    CV.glide = nil
     zoom_end()
     wheel_xp_end()
     release_camera()
@@ -1982,6 +2135,34 @@ local function watch_view()
     end
 end
 
+-- Auto-start can wait until it's safe: the autopilot flying, or parked.
+-- X-Plane's own autopilot says so in its datarefs, and a few popular
+-- aircraft with autopilots of their own are understood too.
+local AP_REFS = {}
+local function find_autopilot()
+    for _, name in ipairs({ "sim/cockpit2/autopilot/servos_on", "sim/cockpit/autopilot/autopilot_mode",
+        "AirbusFBW/AP1Engage", "AirbusFBW/AP2Engage",
+        "laminar/B738/autopilot/cmd_a_status", "laminar/B738/autopilot/cmd_b_status" }) do
+        local r = XP.find(name)
+        if r then AP_REFS[#AP_REFS + 1] = { ref = r, mode = name == "sim/cockpit/autopilot/autopilot_mode" } end
+    end
+end
+
+local function autopilot_on()
+    for _, a in ipairs(AP_REFS) do
+        if a.mode then
+            if gi(a.ref) == 2 then return true end -- (0 off, 1 flight director only, 2 on)
+        elseif gi(a.ref) ~= 0 or gf(a.ref) ~= 0 then
+            return true
+        end
+    end
+    return false
+end
+
+local function safe_to_start()
+    return not settings.afk_safe_only or CV.phase == "parked" or autopilot_on()
+end
+
 local check_taken_keys -- (below, with the keys)
 
 local function tick()
@@ -2089,7 +2270,7 @@ local function tick()
         end
     elseif settings.afk_enabled and CV.afk_armed and t - CV.last_input >= settings.afk_timeout then
         local paused = gi(R.paused, 0) ~= 0
-        if not vr_on() and not paused then start("afk") end
+        if not vr_on() and not paused and safe_to_start() then start("afk") end
     end
 
     if CV.dirty and t - CV.dirty_t > 1.5 then
@@ -2174,7 +2355,7 @@ local function toggle_settings()
         toast("The settings window needs FlyWithLua NG+; edit forza_views.ini instead", 4)
         return
     end
-    CV.wnd = float_wnd_create(480, 560, 1, true)
+    CV.wnd = float_wnd_create(480, 640, 1, true)
     float_wnd_set_title(CV.wnd, "Forza Views " .. VERSION)
     float_wnd_set_imgui_builder(CV.wnd, "ForzaViews_build_settings")
     float_wnd_set_onclose(CV.wnd, "ForzaViews_settings_closed")
@@ -2514,6 +2695,9 @@ local function status_parts()
     if gi(R.paused, 0) ~= 0 then return "Ready", "won't start while paused", UI.muted, 0 end
     if not CV.afk_armed then return "Ready", "auto-start waits for you", UI.muted, 0 end
     local idle = now() - CV.last_input
+    if idle >= settings.afk_timeout and not safe_to_start() then
+        return "Ready", "waiting for the autopilot, or parking", UI.muted, 1
+    end
     local left = math.ceil(math.max(0, settings.afk_timeout - idle))
     return string.format("Auto-start in %d:%02d", math.floor(left / 60), left % 60),
         string.format("no input for %d s", math.floor(idle)), UI.amber, M.clamp(idle / settings.afk_timeout, 0, 1)
@@ -2604,6 +2788,15 @@ local function tab_camera()
     end
 end
 
+-- Jump to a window seat shot and hold it, starting the cinematic if need be.
+local function preview_window_seat()
+    if not CV.active then start("manual") end
+    if not CV.active then return end
+    CV.force_window = true
+    cut_to(COCKPIT)
+    CV.hold = true
+end
+
 local function tab_shots()
     imgui.BeginDisabled(settings.mode ~= "mixed")
     local changed, v = slider_row("In the cockpit", "cockpit_share", settings.cockpit_share, 0, 100, "%d%%", true)
@@ -2623,12 +2816,34 @@ local function tab_shots()
     end
     note("Shots are quicker on takeoff and landing, and longer in cruise.")
     imgui.Spacing()
-    checkbox("Window seat shots", "window_seat")
-    muted_text("From a passenger window, looking out at the wing. Turn them off for aircraft without a cabin.", true)
+    checkbox("Glide between some shots", "glide")
+    muted_text("Now and then the camera flies from one outside shot to the next instead of cutting, as fast as the "
+        .. "camera speed allows.", true)
     imgui.Spacing()
     checkbox("Cockpit shots in cloud", "cloud_cockpit")
     muted_text("Inside thick cloud there's nothing to see outside but grey, so shots stay in the cockpit until you're out "
         .. "of it, even showing outside shots only.", true)
+
+    section("WINDOW SEAT")
+    checkbox("Window seat shots", "window_seat")
+    muted_text("From a passenger window, looking out at the wing. Turn them off for aircraft without a cabin.", true)
+    local adj = seat_for_aircraft()
+    local moved, back = slider_row("Further back", "seat_back", adj.back, -8, 8, "%+.1f m")
+    local moved2, near = slider_row("Nearer window", "seat_near", adj.near, -0.8, 0.8, "%+.2f m")
+    if moved or moved2 then
+        seat_adjust[aircraft_key()] = { near = moved2 and near or adj.near, back = moved and back or adj.back }
+        mark_dirty()
+    end
+    if imgui.Button("Preview##seat", 100, 0) then preview_window_seat() end
+    imgui.SameLine()
+    imgui.BeginDisabled(seat_adjust[aircraft_key()] == nil)
+    if imgui.Button("Reset##seat", 100, 0) then
+        seat_adjust[aircraft_key()] = nil
+        mark_dirty()
+    end
+    imgui.EndDisabled()
+    muted_text("The script can't see where an aircraft's windows are, so line the seat up here; it's kept for this "
+        .. "aircraft. Preview holds a window seat shot while you move it (Hold shot lets it go).", true)
 end
 
 local function tab_auto()
@@ -2636,6 +2851,9 @@ local function tab_auto()
     imgui.BeginDisabled(not settings.afk_enabled)
     local changed, v = slider_row("Away for", "afk_timeout", settings.afk_timeout, 15, 900, "%d s", true)
     if changed then settings.afk_timeout = v; mark_dirty() end
+    checkbox("Only when the autopilot's on, or parked", "afk_safe_only")
+    muted_text("So it never takes over while you're hand-flying. An aircraft whose autopilot X-Plane doesn't know "
+        .. "about may not say when it's on: then it waits until you're parked.", true)
     imgui.EndDisabled()
     checkbox("Any input also ends a cinematic I started", "manual_exit_on_input")
 end
@@ -2783,6 +3001,8 @@ if load_settings() == "old" then save_settings() end -- (carried over to forza_v
 pcall(joystick_setup)
 if not pcall(find_zoom_commands) then CV.xp_zoom = false end
 pcall(find_cloud_layers)
+pcall(find_autopilot)
+if #AP_REFS == 0 then log("found no autopilot to watch, so with 'only when safe' on, auto-start waits until parked") end
 if XP.camera_ok then
     local guessed = {}
     if not (R.tire_x and R.tire_y and R.tire_z) then guessed[#guessed + 1] = "gear" end
