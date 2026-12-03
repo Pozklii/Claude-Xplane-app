@@ -277,7 +277,13 @@ local function command(id)
     run({ command_ends["FlyWithLua/forza_views/" .. id] })
 end
 local MODE_BUTTONS = { mixed = "Mixed##mode", outside = "Outside##mode", cockpit = "Cockpit##mode" }
+-- Sets the shots shown. While a cinematic runs, with the window's button;
+-- otherwise straight in the settings, since the button would start one.
 local function set_mode(m)
+    if not CVt.active then
+        upvalue(upvalue(upvalue(ForzaViews_build_settings, "fn"), "header"), "settings").mode = m
+        return
+    end
     local opened = next(windows) == nil
     if opened then command("settings") end
     local w = next(windows)
@@ -1272,6 +1278,24 @@ seconds(1.2) -- (time for a fade)
 check(#shot_log - shots_before == 1, "holding N cut to the next shot once: " .. (#shot_log - shots_before))
 command("toggle")
 click("Clear##clear_next_shot")
+
+-- 13. the shot buttons: choosing one shows it, starting a cinematic if none is running
+check(not CVt.active, "not running before choosing shots")
+click("Outside##mode")
+check(CVt.active and CVt.reason == "manual", "choosing Outside starts a cinematic")
+seconds(2)
+check(CVt.shot and CVt.shot.def.kind ~= "cockpit", "of outside shots: " .. tostring(CVt.shot and CVt.shot.def.id))
+click("Cockpit##mode")
+seconds(1.5)
+check(CVt.active and CVt.shot and CVt.shot.def.kind == "cockpit", "Cockpit, while it runs, switches straight to the cockpit")
+click("Cockpit##mode")
+check(CVt.active, "choosing the one already chosen leaves it running")
+click("Mixed##mode")
+seconds(2)
+check(ini_text():find("mode = mixed", 1, true), "the choice is saved")
+command("toggle")
+seconds(1)
+check(not CVt.active, "and it stops as usual")
 
 -- 13a. holding a shot
 command("toggle")

@@ -16,7 +16,7 @@ It can be switched on and off whenever you like, and it starts by itself after a
 
 Everything is in one window: **Plugins → FlyWithLua → FlyWithLua Macros → Forza Views**.
 
-- **At the top:** what it's doing (with a bar counting down to auto-start), a big **Start cinematic** / **Stop** button, **Next shot**, **Hold shot**, and **Mixed / Outside / Cockpit** to choose the shots.
+- **At the top:** what it's doing (with a bar counting down to auto-start), a big **Start cinematic** / **Stop** button, **Next shot**, **Hold shot**, and **Mixed / Outside / Cockpit** to choose the shots. Choosing one shows it straight away: it starts a cinematic of those shots if none is running, or switches the running one to them. (Reaching for the window ends a cinematic that started while you were away, so choosing then starts a new one.) The choice is also what auto-start uses.
 - **Tabs below:** **Camera** (camera speed, panning speed, aircraft size, letterbox bars, fades), **Shots** (cockpit share, shot lengths, glides, cockpit shots in cloud, window seat shots and where the seat is), **Auto-start** (whether and when it starts by itself, and whether only when it's safe) and **Keys** (a key for each action).
 
 - **Start/stop by hand:** with the button, or a key you set in the window. A cinematic you start yourself keeps running while you use the controls (the autopilot is a good idea) until you stop it or pick another view.

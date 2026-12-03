@@ -44,7 +44,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.2"
+local VERSION = "3.3"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -2737,15 +2737,25 @@ local function header()
     imgui.PopStyleColor(n)
     imgui.EndDisabled()
 
+    -- the shots: choosing one shows it, starting a cinematic if none is
+    -- running (reaching for the window ends one that started by itself) or
+    -- switching the running one straight to it
     local w = (avail - 8) / 3
     for i, mode in ipairs(MODES) do
         if i > 1 then imgui.SameLine(0, 4) end
         local k = (settings.mode == mode) and push_button(UI.amber, UI.amber_hi) or 0
-        if imgui.Button(MODE_SHORT[mode] .. "##mode", w, 26) and settings.mode ~= mode then
-            settings.mode = mode
-            mark_dirty()
+        if imgui.Button(MODE_SHORT[mode] .. "##mode", w, 26) then
+            local changed = settings.mode ~= mode
+            if changed then
+                settings.mode = mode
+                mark_dirty()
+            end
             CV.hold = false
-            if CV.active then next_shot(true) end
+            if not CV.active then
+                start("manual")
+            elseif changed then
+                next_shot(true)
+            end
         end
         imgui.PopStyleColor(k)
     end
