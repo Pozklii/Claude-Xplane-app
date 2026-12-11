@@ -33,7 +33,7 @@ static void init(void) {
         "sim/aircraft/view/acf_peX","sim/aircraft/view/acf_peY","sim/aircraft/view/acf_peZ",
         "sim/aircraft/weight/acf_m_max","sim/flightmodel/forces/g_nrml",
         "sim/graphics/scenery/sun_pitch_degrees","sim/graphics/scenery/sun_heading_degrees",
-        "sim/flightmodel2/controls/flap1_deploy_ratio",0};   // acf_size_x/z deliberately missing
+        "sim/flightmodel2/controls/flap1_deploy_ratio","sim/graphics/view/field_of_view_deg",0};   // acf_size_x/z deliberately missing
     const char *ints[] = {"sim/time/paused","sim/graphics/view/view_type","sim/graphics/VR/enabled",
         "sim/flightmodel/failures/onground_any","sim/aircraft/engine/acf_num_engines",
         "sim/cockpit2/autopilot/servos_on","sim/cockpit/autopilot/autopilot_mode",0};

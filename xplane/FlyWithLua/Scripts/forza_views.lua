@@ -46,7 +46,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.5"
+local VERSION = "3.6"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -83,6 +83,7 @@ local DEFAULTS = {
     fades = true,                 -- dip to black between some shots
     glide = true,                 -- now and then fly from one outside shot to the next
     window_seat = true,           -- cockpit shots include a passenger's window seat
+    wide_angle = true,            -- some hero shots and close-ups on a wide-angle lens
     cloud_cockpit = true,         -- in thick cloud, cockpit shots until out of it
     manual_exit_on_input = false, -- any input also ends a cinematic you started yourself
     joystick_deadband = 0.03,     -- how far an axis must move to count as input
@@ -1161,18 +1162,39 @@ local function engine_at(i, S)
     return k * (n >= 4 and 0.33 or 0.17) * S, -0.06 * S, -0.08 * S
 end
 
+-- Now and then (for a hero shot or a close-up) a wide-angle lens, as Forza
+-- does: wider than X-Plane's own field of view, the camera nearer to keep the
+-- framing, so what's nearest looms large. Never wider than about 95 degrees
+-- across, so with a wide field of view already it widens less, or not at all.
+-- The zoom, or nil for the usual lens.
+local WIDE_CHANCE, WIDEST = 0.4, math.tan(rad(47.5))
+local function wide_lens()
+    if not settings.wide_angle or math.random() > WIDE_CHANCE then return nil end
+    local z = math.max(M.rand(0.65, 0.8), fov_tan() / WIDEST)
+    if z > 0.95 then return nil end
+    return z
+end
+
 -- A close camera: where it is and what it looks at, bolted to the airframe,
--- the look drifting a little over the shot. It sets the shot's aim point
--- (in the world) for focus.
+-- the look drifting a little over the shot (on a wide-angle lens, nearer to
+-- keep the part the same size, but no nearer than 2.5 m). It sets the shot's
+-- aim point (in the world) for focus.
 local function close_init(s, mx, my, mz, lx, ly, lz)
-    s.mx, s.my, s.mz, s.lx, s.ly, s.lz = mx, my, mz, lx, ly, lz
     local reach = sqrt((mx - lx) ^ 2 + (my - ly) ^ 2 + (mz - lz) ^ 2)
+    local wide = wide_lens()
+    if wide then
+        local k = math.min(1, math.max(wide, 2.5 / math.max(reach, 0.01)))
+        mx, my, mz = lx + (mx - lx) * k, ly + (my - ly) * k, lz + (mz - lz) * k
+        reach, s.wide = reach * k, wide
+    end
+    s.mx, s.my, s.mz, s.lx, s.ly, s.lz = mx, my, mz, lx, ly, lz
     s.drift = M.sign() * math.tan(rad(math.min(MOTION_RATE * s.pan * s.duration * 0.3, 6))) * reach
 end
 
 local function close_update(s, c, t, out)
     local lx = s.lx + s.drift * (M.ease(t / s.duration) - 0.5)
     mounted(out, c, s.mx, s.my, s.mz, lx, s.ly, s.lz)
+    out.zoom = s.wide or 1
     s.aim_x, s.aim_y, s.aim_z = body_point(c, lx, s.ly, s.lz)
 end
 
@@ -1277,14 +1299,15 @@ local TAIL = {
 
 -- A hero shot: close and low from a front three-quarter, easing in a little
 -- and turning slowly towards the side (lined up with a low sun instead, when
--- the light calls for it).
+-- the light calls for it), now and then on a wide-angle lens.
 local HERO = {
     id = "hero", kind = "outside",
     init = function(s, c)
         ORBITING.init(s, c)
         local S = c.size
-        s.f, s.zoom = M.rand(0.6, 0.8), 1
-        s.d0 = math.max(framing_distance(S, s.f), clearance(c) + 3)
+        s.f, s.zoom = M.rand(0.6, 0.8), wide_lens() or 1
+        s.d0 = math.max(framing_distance(S, s.f) * s.zoom, clearance(c) + 3) -- (nearer on a wide lens)
+        s.wide = s.zoom < 1 and s.zoom or nil
         s.lead, s.dutch, s.bank, s.behind = 0.08 * S, 0, 0, false
         s.offh, s.offp = M.rand(-3, 3), M.rand(-1.5, 1.5)
         if not s.light then
@@ -3198,7 +3221,10 @@ local function tab_shots()
     if changed then settings.showcase_share = v; mark_dirty() end
     note("Outside shots that show off the aircraft, as Forza Horizon does: reels of close-ups ending on a hero "
         .. "shot, reveals, sweeps along it. The rest suit what it's doing: a walkaround parked, a follow car "
-        .. "taxiing, a chase car on the runway, departures, approaches, formation in cruise.")
+        .. "taxiing, a chase car on the runway, departures, approaches, formation in cruise, a spotter.")
+    checkbox("Wide-angle close-ups", "wide_angle")
+    imgui.SameLine()
+    muted_text("some hero shots and close-ups, for drama")
     changed, v = slider_row("Shortest shot", "shot_min", settings.shot_min, 3, 30, "%.0f s")
     if changed then
         settings.shot_min = v

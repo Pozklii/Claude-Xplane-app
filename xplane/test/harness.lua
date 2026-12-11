@@ -361,7 +361,7 @@ local function frame(dt)
             ps.dmin, ps.dmax = math.min(ps.dmin, d), math.max(ps.dmax, d)
             ps.zmax = math.max(ps.zmax, cam.zoom)
             ps.rollmax = math.max(ps.rollmax, math.abs(cam.roll))
-            check(shot_zoom >= 0.99 and shot_zoom <= 10.01 and cam.zoom >= 0.4 and cam.zoom <= 30.01, "zoom in range " .. cam.zoom)
+            check(shot_zoom >= 0.64 and shot_zoom <= 10.01 and cam.zoom >= 0.4 and cam.zoom <= 30.01, "zoom in range " .. cam.zoom)
             -- past 4x, + and - never make the aircraft more than three times the picture's width
             if CVt.user_zoom > 4.0001 and CVt.size * cam.zoom / (2 * d * math.tan(math.rad(30))) > 3.05 then
                 stats.overzoom = stats.overzoom + 1
@@ -1030,6 +1030,7 @@ if lib then
     set_mode("mixed")
 
     -- 10j. two families: shots showing off the aircraft, and shots suited to what it's doing
+    do
     local in_showcase = {}
     for _, m in ipairs(SH.showcase) do in_showcase[m.def.id] = true end
     local function shares(phase, gs, vy, agl)
@@ -1260,6 +1261,88 @@ if lib then
     measuring = false
     command("toggle")
     set_mode("mixed")
+
+    end
+
+    -- 10l. wide-angle close-ups: some hero shots and close-ups on a lens wider than X-Plane's view
+    do
+    ac.x, ac.z, ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = 0, 0, 3000, 3000, 120, 0, 0, 2, 0, 90, false
+    set_mode("outside")
+    command("toggle")
+    seconds(2)
+    -- cuts to n shots of a kind; for each, its lens and the camera's distance from what it looks at
+    local function lenses(id, n)
+        local out = {}
+        for _ = 1, n do
+            cut_to(kinds[id])
+            frame(1 / 30)
+            frame(1 / 30)
+            local sh = CVt.shot
+            local tx, ty, tz = sh.aim_x or ac.x, sh.aim_y or ac.y, sh.aim_z or ac.z
+            out[#out + 1] = { wide = sh.wide, zoom = cam.zoom / CVt.user_zoom, reach = dist3(cam.x, cam.y, cam.z, tx, ty, tz) }
+        end
+        return out
+    end
+    local function wide_share(list)
+        local w = 0
+        for _, l in ipairs(list) do if l.wide then w = w + 1 end end
+        return w / #list
+    end
+    local heroes, noses = lenses("hero", 60), lenses("nose", 60)
+    -- (a plain nose camera starts one of two distances from its aim, which drifts a little either way)
+    local lens_ok, plain_reach, plains = true, nil, {}
+    for _, l in ipairs(noses) do if not l.wide then plain_reach = l.reach plains[#plains + 1] = l.reach end end
+    for _, list in ipairs({ heroes, noses }) do
+        for _, l in ipairs(list) do
+            if l.wide then
+                lens_ok = lens_ok and math.abs(l.zoom - l.wide) < 0.01 and l.wide >= 0.65 - 1e-6 and l.wide <= 0.8 + 1e-6
+            else
+                lens_ok = lens_ok and math.abs(l.zoom - 1) < 0.01
+            end
+        end
+    end
+    local nearer = true
+    for _, l in ipairs(noses) do
+        if l.wide and plain_reach then
+            local matched = false
+            for _, r in ipairs(plains) do
+                if math.abs(l.reach - math.max(l.wide * r, 2.5)) < 0.02 * r then matched = true end
+            end
+            nearer = nearer and matched
+        end
+    end
+    print(string.format("  wide-angle: %.2f of hero shots, %.2f of nose close-ups; a plain nose camera %.1f m off", wide_share(heroes),
+        wide_share(noses), plain_reach or -1))
+    check(wide_share(heroes) > 0.2 and wide_share(heroes) < 0.6 and wide_share(noses) > 0.2 and wide_share(noses) < 0.6,
+        "some hero shots and close-ups are wide-angle")
+    check(lens_ok, "on a lens 0.65x to 0.8x, the rest the usual one")
+    check(plain_reach and nearer, "a wide close-up nearer, keeping the part the same size")
+    -- never wider than about 95 degrees across
+    set_f("sim/graphics/view/field_of_view_deg", 85)
+    local widest = 0
+    for _, l in ipairs(lenses("hero", 40)) do
+        if l.wide then widest = math.max(widest, 2 * math.deg(math.atan(math.tan(math.rad(42.5)) / l.wide))) end
+    end
+    set_f("sim/graphics/view/field_of_view_deg", 100)
+    local any_wide = wide_share(lenses("hero", 30)) > 0
+    set_f("sim/graphics/view/field_of_view_deg", 0) -- (back to its default, 60)
+    check(widest > 90 and widest <= 95.1, "with an 85 degree view, widening to about 95 at most: " .. widest)
+    check(not any_wide, "with a 100 degree view, none")
+    -- turned off
+    command("settings")
+    local w3 = next(windows)
+    imgui_clicks["Wide-angle close-ups"] = true
+    _G[w3.builder](w3, 0, 0)
+    imgui_clicks = {}
+    local off_wide = wide_share(lenses("hero", 30)) + wide_share(lenses("tail", 30))
+    imgui_clicks["Wide-angle close-ups"] = true
+    _G[w3.builder](w3, 0, 0)
+    imgui_clicks = {}
+    command("settings")
+    check(off_wide == 0, "none with wide-angle close-ups turned off")
+    command("toggle")
+    set_mode("mixed")
+    end
     -- back to parked on the ground for the tests that follow
     ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.onground = 2.5, 2.5, 0, 0, 0, 0, 0, true
     seconds(2)
@@ -1361,7 +1444,7 @@ if lib then
     for _ = 1, 60 do frame(1 / 60) tap_trace[#tap_trace + 1] = CVt.user_zoom end
     check(math.abs(CVt.zoom_target / from - 1.1) < 0.01, "a tap zooms a 10% step: " .. CVt.zoom_target / from)
     smooth_trace(tap_trace, 1, "tap")
-    check(cam.zoom >= CVt.user_zoom * 0.84, "camera zoom includes it: " .. cam.zoom)
+    check(cam.zoom >= CVt.user_zoom * 0.84 * ((CVt.shot and CVt.shot.wide) or 1), "camera zoom includes it: " .. cam.zoom)
     local zoomed = CVt.zoom_target
     hold(0x6D, 0.5, "released") -- keypad -
     check(CVt.zoom_target < zoomed, "keypad - zooms out")
@@ -1464,7 +1547,8 @@ for _, l in ipairs({ "Cycle shot types", "Zoom in", "Zoom out", "never starts", 
 end
 for _, l in ipairs({ "Start / stop", "Next shot", "Hold shot", "Auto-start on/off", "This window",
     "Camera speed", "Panning speed", "Letterbox bars", "Fades", "Window seat shots", "Cockpit shots in cloud",
-    "Glide between some shots", "Only when the autopilot's on, or parked", "Preview##seat", "Further back", "Nearer window" }) do
+    "Glide between some shots", "Only when the autopilot's on, or parked", "Preview##seat", "Further back", "Nearer window",
+    "Wide-angle close-ups" }) do
     check(labels:find(l, 1, true), "window shows " .. l)
 end
 check(not labels:find("Caption"), "no captions option")
