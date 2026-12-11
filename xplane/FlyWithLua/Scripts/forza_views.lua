@@ -7,9 +7,10 @@
     picked from a list: cameras moving around the aircraft, standing by the
     flight path, or fixed to the airframe, and the pilot's view in the
     cockpit, with letterbox bars and fades. Shots suit what the aircraft is
-    doing (runway-level shots on takeoff and landing, air-to-air in cruise),
-    and there are close shots by the gear, the wing and the engines, and one
-    from behind and below. At sunrise and sunset cameras line up
+    doing (a walkaround parked, a follow car taxiing, a chase car on the
+    runway, departures and approaches, formation in cruise), mixed with shots
+    showing the aircraft off as Forza Horizon does a car (reels of close-ups
+    ending on a hero shot, crane reveals, sweeps along its side). At sunrise and sunset cameras line up
     with the low sun; at night they stay close; terrain never hides the
     aircraft for long; in thick cloud the shots move into the cockpit.
 
@@ -44,7 +45,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.3"
+local VERSION = "3.4"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -72,6 +73,7 @@ local DEFAULTS = {
     afk_safe_only = true,         -- start by itself only with the autopilot on, or parked
     mode = "mixed",               -- "mixed", "outside" or "cockpit"
     cockpit_share = 30,           -- % of shots in the cockpit in mixed mode
+    showcase_share = 35,          -- % of outside shots that show off the aircraft (the rest suit what it's doing)
     shot_min = 7,                 -- shortest shot, seconds
     shot_max = 14,                -- longest shot, seconds
     camera_pace = 0.5,            -- camera speed: how fast cameras move (0.1 to 2)
@@ -119,6 +121,7 @@ local function sanitize_settings()
     if s.mode ~= "mixed" and s.mode ~= "outside" and s.mode ~= "cockpit" then s.mode = "mixed" end
     s.afk_timeout = math.max(10, math.min(3600, math.floor(s.afk_timeout + 0.5)))
     s.cockpit_share = math.max(0, math.min(100, math.floor(s.cockpit_share + 0.5)))
+    s.showcase_share = math.max(0, math.min(100, math.floor(s.showcase_share + 0.5)))
     s.shot_min = math.max(3, math.min(60, s.shot_min))
     s.shot_max = math.max(s.shot_min, math.min(90, s.shot_max))
     s.camera_pace = math.max(0.1, math.min(2, s.camera_pace))
@@ -455,6 +458,7 @@ local CV = {
     glide = nil,            -- a glide from the last shot's camera to this one's: { from, t0, dur }
     last_cam = nil,         -- where the outside camera last was, to glide from
     force_window = false,   -- the next cockpit shot is a window seat (Preview)
+    reel = nil,             -- the rest of a showcase reel: { { def, dur }, ... }
 }
 
 local function now()
@@ -779,6 +783,20 @@ local function keep_clear(c, x, y, z)
     return c.x + dx * r / d, c.y + dy * r / d, c.z + dz * r / d
 end
 
+-- Keeps a camera that will also be lifted clear of the ground outside the
+-- clearance sphere: lifted first, then moved out (level) if the lift brought
+-- it inside (a low camera, near the aircraft on the ground).
+local function keep_clear_lifted(c, x, y, z)
+    x, y, z = keep_clear(c, x, y, z)
+    local ly = above_ground(x, y, z, 1.0)
+    if ly == y then return x, y, z end
+    local dx, dz, dy = x - c.x, z - c.z, ly - c.y
+    local r, h = clearance(c), sqrt(dx * dx + dz * dz)
+    local need = sqrt(math.max(r * r - dy * dy, 0))
+    if h < need and h > 0.01 then x, z = c.x + dx * need / h, c.z + dz * need / h end
+    return x, ly, z
+end
+
 local function aim(out, cx, cy, cz, tx, ty, tz, roll, zoom, margin)
     cy = above_ground(cx, cy, cz, margin or 1.0)
     out.x, out.y, out.z = cx, cy, cz
@@ -904,7 +922,7 @@ local ORBITING = {
         if s.behind then d = d + M.clamp(s.acc * 1.5, -4, 10) end -- springs back as it accelerates
         local a, e = rad(s.az0 + s.daz * k), rad(s.el0 + s.del * k)
         local cx, cy, cz = yaw_point(c, s.hdg, sin(a) * cos(e) * d, sin(e) * d, cos(a) * cos(e) * d)
-        cx, cy, cz = keep_clear(c, cx, cy, cz)
+        cx, cy, cz = keep_clear_lifted(c, cx, cy, cz)
         local fx, fz = sin(rad(c.track)), -cos(rad(c.track))
         aim(out, cx, cy, cz, c.x + fx * s.lead, c.y, c.z + fz * s.lead, s.dutch + c.phi * s.bank, s.zoom)
         out.heading = out.heading + s.offh
@@ -1076,19 +1094,30 @@ local MOUNTED = {
 }
 
 ------------------------------------------------------------------------------
--- Close shots, and one from below: cameras close to parts of the aircraft,
--- bolted to the airframe (by a main gear leg, behind the wing at the inner
--- flap, at an engine), and one behind and below that turns with it, kept
--- level, so a bank shows against the horizon. They come up like any other
--- shot, whatever the aircraft is doing.
+-- Two families of outside shots, mixed by the Showcase setting:
 --
--- Where the parts are comes from X-Plane where it says (in the aircraft's
--- own axes: metres right, up and aft of its centre), otherwise it's guessed
--- from the aircraft's size. Close cameras go nearer than the others (inside
--- the clearance sphere), to spots that are usually clear of the airframe.
+--   showcase  shots showing off the aircraft, as Forza Horizon does a car:
+--             a reel of quick close-ups cut together ending on a hero shot,
+--             hero shots from a low front three-quarter, crane reveals, slow
+--             sweeps along its side, and close-ups on their own.
+--   flight    shots suited to what it's doing: a walkaround at head height
+--             parked, a follow car taxiing, a chase car on the runway, a
+--             departure from behind climbing out, a long lens head-on on the
+--             way down, a photo ship in formation in cruise, and orbiting,
+--             trackside, mounted and from-below shots weighted by phase.
+--
+-- Both are picked as one shot ends, like any other: none cuts in when
+-- something happens.
+--
+-- Close-ups are cameras bolted to the airframe near a part: the nose, the
+-- tail, a main gear leg, the inner flap, an engine. Where the parts are comes
+-- from X-Plane where it says (in the aircraft's own axes: metres right, up
+-- and aft of its centre), otherwise it's guessed from the aircraft's size.
+-- They go nearer than other cameras (inside the clearance sphere), to spots
+-- that are usually clear of the airframe.
 ------------------------------------------------------------------------------
 
-local GENERATED, OUTSIDE_MIX
+local SHOTS
 do
 -- A part position X-Plane gives that's plausible for an aircraft this size.
 local function part_ok(x, y, z, S)
@@ -1220,13 +1249,225 @@ local BELOW = {
     end,
 }
 
--- How the outside kinds mix in each phase: orbiting, trackside, mounted,
--- gear, wing, engine, below.
-GENERATED = { ORBITING, TRACKSIDE, MOUNTED, GEAR, WING, ENGINE, BELOW }
-OUTSIDE_MIX = {
-    parked = { 0.8, 0, 0.2, 0.07, 0.07, 0.1, 0 }, taxi = { 0.6, 0.2, 0.2, 0.07, 0.07, 0.07, 0 },
-    roll = { 0.45, 0.35, 0.2, 0.07, 0.07, 0.07, 0 }, low = { 0.4, 0.4, 0.2, 0.07, 0.07, 0.07, 0.1 },
-    cruise = { 0.65, 0.15, 0.2, 0.07, 0.07, 0.07, 0.1 },
+-- The nose: ahead of it and to one side, looking back at the windscreen.
+local NOSE = {
+    id = "nose", kind = "outside", close = true,
+    init = function(s, c)
+        local S, e = c.size, CV.eye or { y = 0.05 * c.size, z = -0.4 * c.size }
+        local wz = e.z - 0.6 -- (the windscreen, a little ahead of the pilot's eyes)
+        close_init(s, M.sign() * math.max(0.12 * S, 2.5), e.y + 0.02 * S, wz - math.max(0.15 * S, 3), 0, e.y - 0.1, wz)
+    end,
+    update = close_update,
+}
+
+-- The tail: beside and behind the fin, out past the tailplane, looking at it.
+local TAIL = {
+    id = "tail", kind = "outside", close = true,
+    init = function(s, c)
+        local S = c.size
+        close_init(s, M.sign() * math.max(0.28 * S, 3), 0.1 * S, 0.55 * S, 0, 0.12 * S, 0.42 * S)
+    end,
+    update = close_update,
+}
+
+-- A hero shot: close and low from a front three-quarter, easing in a little
+-- and turning slowly towards the side (lined up with a low sun instead, when
+-- the light calls for it).
+local HERO = {
+    id = "hero", kind = "outside",
+    init = function(s, c)
+        ORBITING.init(s, c)
+        local S = c.size
+        s.f, s.zoom = M.rand(0.6, 0.8), 1
+        s.d0 = math.max(framing_distance(S, s.f), clearance(c) + 3)
+        s.lead, s.dutch, s.bank, s.behind = 0.08 * S, 0, 0, false
+        s.offh, s.offp = M.rand(-3, 3), M.rand(-1.5, 1.5)
+        if not s.light then
+            local B = MOTION_RATE * s.pace * s.duration
+            local side = M.sign()
+            s.az0, s.el0 = side * M.rand(115, 155), M.rand(-6, 4)
+            s.daz, s.del = -side * B * 0.8, M.rand(-0.1, 0.1) * B
+            s.kd = math.exp(-(B * 0.2) / 50)
+            CV.last_az = s.az0 + s.daz / 2
+        end
+    end,
+    update = ORBITING.update,
+}
+
+-- A crane reveal: from low and close, rising and pulling back.
+local CRANE = {
+    id = "crane", kind = "outside",
+    init = function(s, c)
+        ORBITING.init(s, c)
+        local S = c.size
+        local B = MOTION_RATE * s.pace * s.duration
+        s.f, s.zoom, s.light = M.rand(0.45, 0.6), 1, nil
+        s.d0 = math.max(framing_distance(S, s.f) * 0.85, clearance(c) + 3)
+        s.az0, s.el0 = M.sign() * M.rand(30, 150), M.rand(-5, 3)
+        s.del, s.daz = math.min(B * 0.75, 50), M.sign() * B * 0.2
+        s.kd = math.exp((B * 0.3) / 50)
+        s.lead, s.dutch, s.bank, s.behind, s.offh, s.offp = 0.05 * S, 0, 0, false, 0, 0
+        CV.last_az = s.az0 + s.daz / 2
+    end,
+    update = ORBITING.update,
+}
+
+-- A sweep along the side: out past the wingtip, sliding slowly from nose to
+-- tail or tail to nose, looking across at the aircraft a little behind
+-- itself, so it slides past.
+local DOLLY = {
+    id = "dolly", kind = "outside",
+    init = function(s, c)
+        local S = c.size
+        s.side, s.lat, s.up = M.sign(), clearance(c) + 0.05 * S + 2, M.rand(-0.02, 0.06) * S
+        local half = s.lat * math.tan(rad(math.min(MOTION_RATE * s.pace * s.duration, 40) / 2))
+        local mid, dir = M.rand(-0.15, 0.15) * S, M.sign()
+        s.z0, s.z1 = mid - dir * half, mid + dir * half
+        s.hdg = c.track
+    end,
+    update = function(s, c, t, out)
+        s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, 0.6))
+        local z = M.lerp(s.z0, s.z1, M.ease(t / s.duration))
+        local cx, cy, cz = yaw_point(c, s.hdg, s.side * s.lat, s.up, z)
+        local tx, ty, tz = yaw_point(c, s.hdg, 0, 0, z * 0.55)
+        aim(out, cx, cy, cz, tx, ty, tz, 0, 1)
+    end,
+}
+
+-- Parked: walking round it at head height.
+local WALKAROUND = {
+    id = "walkaround", kind = "outside",
+    init = function(s, c)
+        s.d = math.max(M.rand(0.7, 0.95) * c.size, clearance(c) + 3)
+        s.az0, s.daz = M.rand(0, 360), M.sign() * math.min(MOTION_RATE * s.pace * s.duration, 40)
+        s.eye, s.hdg = M.rand(1.6, 1.8), c.psi
+    end,
+    update = function(s, c, t, out)
+        local a = rad(s.az0 + s.daz * M.ease(t / s.duration))
+        local cx, _, cz = yaw_point(c, s.hdg, sin(a) * s.d, 0, cos(a) * s.d)
+        aim(out, cx, (terrain_y(cx, c.y, cz) or c.y - c.agl) + s.eye, cz, c.x, c.y, c.z, 0, 1)
+    end,
+}
+
+-- Taxiing: a follow car behind it, a little to one side.
+local FOLLOW = {
+    id = "follow", kind = "outside",
+    init = function(s, c)
+        local S = c.size
+        s.back, s.side = math.max(M.rand(0.9, 1.3) * S, clearance(c) + 4), M.rand(-0.25, 0.25) * S
+        s.h, s.hdg, s.tau = M.rand(1.4, 2.0), c.track, M.rand(1.0, 1.8)
+    end,
+    update = function(s, c, t, out)
+        s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, s.tau))
+        local cx, _, cz = yaw_point(c, s.hdg, s.side, 0, s.back)
+        local fx, fz = sin(rad(c.track)), -cos(rad(c.track))
+        aim(out, cx, (terrain_y(cx, c.y, cz) or c.y - c.agl) + s.h, cz,
+            c.x + fx * 0.15 * c.size, c.y, c.z + fz * 0.15 * c.size, 0, 1)
+    end,
+}
+
+-- On the runway: a chase car alongside, creeping up on it.
+local CHASE = {
+    id = "chase", kind = "outside",
+    init = function(s, c)
+        local S = c.size
+        s.lat = M.sign() * math.max(0.75 * S, clearance(c) + 5)
+        local creep = abs(s.lat) * math.tan(rad(math.min(MOTION_RATE * s.pace * s.duration, 30)))
+        s.aft0 = M.rand(0.1, 0.45) * S
+        s.aft1, s.h, s.hdg = s.aft0 - creep * M.rand(0.5, 1), M.rand(1.2, 2.2), c.track
+    end,
+    update = function(s, c, t, out)
+        s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, 0.4))
+        local cx, _, cz = yaw_point(c, s.hdg, s.lat, 0, M.lerp(s.aft0, s.aft1, M.ease(t / s.duration)))
+        aim(out, cx, (terrain_y(cx, c.y, cz) or c.y - c.agl) + s.h, cz, c.x, c.y, c.z, 0, 1)
+    end,
+}
+
+-- In cruise: a photo ship in formation, off to one side, holding station
+-- but for a gentle drift up and down, in and out.
+local FORMATION = {
+    id = "formation", kind = "outside",
+    init = function(s, c)
+        s.zoom = M.rand(1.3, 2.2)
+        s.d = math.max(framing_distance(c.size, M.rand(0.4, 0.6)) * s.zoom, clearance(c) + 3)
+        s.az, s.el = M.sign() * M.rand(60, 125), M.rand(-6, 8)
+        s.daz = M.sign() * math.min(MOTION_RATE * s.pace * s.duration * 0.5, 10) / s.zoom
+        s.period, s.ph, s.hdg, s.tau = M.rand(7, 11), M.rand(0, 6.28), c.track, M.rand(1.5, 2.5)
+    end,
+    update = function(s, c, t, out)
+        s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, s.tau))
+        local w = 2 * math.pi * t / s.period
+        local d = s.d * (1 + 0.02 * sin(w + s.ph))
+        local a, e = rad(s.az + s.daz * M.ease(t / s.duration)), rad(s.el)
+        local bob = 0.02 * c.size * sin(w * 0.77 + s.ph * 1.3)
+        local cx, cy, cz = yaw_point(c, s.hdg, sin(a) * cos(e) * d, sin(e) * d + bob, cos(a) * cos(e) * d)
+        cx, cy, cz = keep_clear(c, cx, cy, cz)
+        aim(out, cx, cy, cz, c.x, c.y, c.z, c.phi * 0.3, s.zoom)
+    end,
+}
+
+-- On the way down: a long lens almost head-on, ahead on its path at its
+-- height, the shot ending well before it gets there.
+local APPROACH = {
+    id = "approach", kind = "outside", min_gs = 20,
+    init = function(s, c)
+        s.pan_cap, s.f = pan_cap(s), M.rand(0.35, 0.5)
+        local lat = M.sign() * (clearance(c) + 10 + M.rand(0, 0.3) * c.size)
+        if not plan_trackside(s, c, s.duration + M.rand(4, 7), lat, 0, false) then return orbit_instead(s, c) end
+        s.dutch = 0
+    end,
+    update = trackside_update,
+}
+
+-- Climbing out: from behind, almost on its path (on the ground when it's
+-- still low), watching it climb away.
+local DEPARTURE = {
+    id = "departure", kind = "outside", min_gs = 20,
+    init = function(s, c)
+        s.pan_cap, s.f = pan_cap(s), M.rand(0.3, 0.45)
+        local lat = M.sign() * (clearance(c) + 10 + M.rand(0, 0.3) * c.size)
+        if not plan_trackside(s, c, -M.rand(2, 4), lat, 0, c.agl < 300) then return orbit_instead(s, c) end
+        s.dutch = 0
+    end,
+    update = trackside_update,
+}
+
+-- A showcase reel: picked like a shot, played as quick close-ups cut together
+-- and a hero shot (see next_shot).
+local REEL = { id = "reel", kind = "outside", reel = true }
+
+-- Each kind with how much it comes up parked, taxiing, on the runway, low
+-- and in cruise; how much more (or less) at night; and when it can.
+local function MIX(def, parked, taxi, roll, low, cruise, night, can)
+    return { def = def, w = { parked = parked, taxi = taxi, roll = roll, low = low, cruise = cruise },
+        night = night or 1, can = can }
+end
+SHOTS = {
+    flight = {
+        MIX(ORBITING, 0.5, 0.4, 0.3, 0.35, 0.6),
+        MIX(TRACKSIDE, 0, 0.2, 0.35, 0.35, 0.15, 0.3),
+        MIX(MOUNTED, 0.15, 0.15, 0.15, 0.15, 0.15, 2.5),
+        MIX(BELOW, 0, 0, 0, 0.1, 0.1),
+        MIX(WALKAROUND, 0.6, 0, 0, 0, 0),
+        MIX(FOLLOW, 0, 0.6, 0, 0, 0, 1, function(c) return c.gs > 2 end),
+        MIX(CHASE, 0, 0, 0.6, 0, 0, 1, function(c) return c.gs > 15 end),
+        MIX(DEPARTURE, 0, 0, 0, 0.5, 0, 1, function(c) return c.vy > 1.5 end),
+        MIX(APPROACH, 0, 0, 0, 0.5, 0, 1.5, function(c) return c.vy < -1.5 end),
+        MIX(FORMATION, 0, 0, 0, 0, 0.6),
+    },
+    showcase = {
+        MIX(REEL, 0.35, 0.35, 0.3, 0.35, 0.35),
+        MIX(HERO, 0.25, 0.25, 0.25, 0.25, 0.25, 1.2),
+        MIX(CRANE, 0.15, 0.1, 0.1, 0.15, 0.15),
+        MIX(DOLLY, 0.25, 0.25, 0.2, 0.25, 0.25, 1.2),
+        MIX(NOSE, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
+        MIX(TAIL, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
+        MIX(GEAR, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
+        MIX(WING, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
+        MIX(ENGINE, 0.08, 0.06, 0.06, 0.06, 0.06, 1.5),
+    },
+    details = { NOSE, TAIL, GEAR, WING, ENGINE }, -- (for reels)
+    hero = HERO,
 }
 end
 
@@ -1420,7 +1661,7 @@ local cam_out = { x = 0, y = 0, z = 0, heading = 0, pitch = 0, roll = 0, zoom = 
 -- the ground.
 ------------------------------------------------------------------------------
 
-local GLIDES = { orbiting = true, mounted = true, below = true }
+local GLIDES = { orbiting = true, mounted = true, below = true, hero = true, crane = true, formation = true }
 local GLIDE_CHANCE = 0.6
 local glide_camera, remember_camera, glide_start
 do
@@ -1676,32 +1917,36 @@ local function pick_from(pool, cond)
     return candidates[#candidates]
 end
 
--- At night: fewer distant trackside shots, more close ones.
-local NIGHT_MIX = { 1, 0.3, 2.5, 1.5, 1.5, 1.5, 1 }
+-- One kind from a family, by its weights for now (nil if none can).
+local function pick_kind(family, cond)
+    local weights, total = {}, 0
+    for i, m in ipairs(family) do
+        local w = (m.w[cond.phase] or 0) * (CV.light == "night" and m.night or 1)
+        if m.def.min_gs and (cond.paused or cond.gs < m.def.min_gs) then w = 0 end
+        if m.can and not m.can(cond) then w = 0 end
+        if CV.recent[1] == m.def.id and CV.recent[2] == m.def.id then w = 0 end -- not three in a row
+        weights[i] = w
+        total = total + w
+    end
+    if total <= 0 then return nil end
+    local r = math.random() * total
+    for i, m in ipairs(family) do
+        r = r - weights[i]
+        if r <= 0 and weights[i] > 0 then return m.def end
+    end
+end
 
--- Which kind of outside shot to generate next.
+-- Which kind of outside shot to generate next: showing off the aircraft
+-- (the Showcase share of the time) or suited to what it's doing.
 local function pick_outside(cond)
     if not XP.camera_ok then return pick_from(BUILTIN_SHOTS, cond) end
     if CV.prefer_close then
         CV.prefer_close = false
         return MOUNTED -- terrain hid the last one: a camera close to the aircraft
     end
-    local mix = OUTSIDE_MIX[cond.phase]
-    local weights, total = {}, 0
-    for i, def in ipairs(GENERATED) do
-        local w = mix[i] * (CV.light == "night" and NIGHT_MIX[i] or 1)
-        if def.min_gs and (cond.paused or cond.gs < def.min_gs) then w = 0 end
-        if CV.recent[1] == def.id and CV.recent[2] == def.id then w = 0 end -- not three in a row
-        weights[i] = w
-        total = total + w
-    end
-    if total <= 0 then return ORBITING end
-    local r = math.random() * total
-    for i, def in ipairs(GENERATED) do
-        r = r - weights[i]
-        if r <= 0 and weights[i] > 0 then return def end
-    end
-    return ORBITING
+    local showcase = math.random(100) <= settings.showcase_share
+    return pick_kind(showcase and SHOTS.showcase or SHOTS.flight, cond)
+        or pick_kind(showcase and SHOTS.flight or SHOTS.showcase, cond) or ORBITING
 end
 
 local function pick_shot()
@@ -1749,14 +1994,14 @@ local function switch_view(kind)
     end
 end
 
-local function begin_shot(def)
+local function begin_shot(def, duration)
     CV.glide = nil
     -- quicker cuts on takeoff and landing, longer shots in the calm
     local lo, hi = settings.shot_min, settings.shot_max
     local mid = (lo + hi) / 2
     local busy = CV.phase == "roll" or CV.phase == "low"
     local s = {
-        def = def, t0 = now(), duration = busy and M.rand(lo, mid) or M.rand(mid, hi),
+        def = def, t0 = now(), duration = duration or (busy and M.rand(lo, mid) or M.rand(mid, hi)),
         pace = settings.camera_pace, pan = settings.pan_pace, inited = false,
     }
     CV.view_target = nil
@@ -1789,15 +2034,44 @@ local FADE_TIME = 0.4
 local function cut_to(def)
     CV.trans = nil
     CV.fade = 0
-    begin_shot(def)
+    CV.reel = nil
+    begin_shot(def.reel and SHOTS.hero or def)
+end
+
+-- A showcase reel: three quick close-ups, cut together, and a hero shot
+-- (as long as any other shot) to end on.
+local function make_reel()
+    local pool, reel = {}, {}
+    for i, d in ipairs(SHOTS.details) do pool[i] = d end
+    for i = 1, 3 do
+        local j = math.random(i, #pool)
+        pool[i], pool[j] = pool[j], pool[i]
+        reel[i] = { def = pool[i], dur = M.rand(3, 4.5) }
+    end
+    reel[4] = { def = SHOTS.hero }
+    return reel
 end
 
 local function next_shot(force_fade)
-    local def = pick_shot()
+    -- the next shot of a reel under way: a hard cut, as showcases go
+    local reel = CV.reel
+    if reel and reel[1] and not force_fade and settings.mode ~= "cockpit" and not cloud_keeps_inside() then
+        local item = table.remove(reel, 1)
+        CV.trans, CV.fade = nil, 0
+        begin_shot(item.def, item.dur)
+        return
+    end
+    CV.reel = nil
+    local def, dur = pick_shot()
     if not def then return end
+    if def.reel then
+        CV.reel = make_reel()
+        local first = table.remove(CV.reel, 1)
+        def, dur = first.def, first.dur
+    end
     local switching = CV.shot == nil or CV.shot.def.kind ~= def.kind
     if settings.fades and (force_fade or switching or math.random() < 0.2) then
-        CV.trans = { phase = "out", t0 = now(), def = def }
+        CV.trans = { phase = "out", t0 = now(), def = def, dur = dur }
     else
         CV.trans = nil
         CV.fade = 0
@@ -1805,7 +2079,7 @@ local function next_shot(force_fade)
         local from = CV.last_cam
         local glide = settings.glide and not force_fade and CV.shot and GLIDES[CV.shot.def.id] and GLIDES[def.id]
             and CV.cam_active and from and now() - from.t < 0.5 and math.random() < GLIDE_CHANCE
-        begin_shot(def)
+        begin_shot(def, dur)
         if glide then CV.glide = glide_start(from) end
     end
 end
@@ -1927,7 +2201,7 @@ local function start(reason)
     CV.input_flag = false
     CV.hold = false
     CV.prefer_close = false
-    CV.glide, CV.last_cam = nil, nil
+    CV.glide, CV.last_cam, CV.reel = nil, nil, nil
     zoom_end()
     CV.user_zoom, CV.zoom_target, CV.zoom_from, CV.zoom_limit = 1, 1, 1, ZOOM_MAX
     next_shot(true)
@@ -1942,7 +2216,7 @@ local function stop(reason)
     CV.settle = 0
     CV.expected_view = nil
     CV.hold = false
-    CV.glide = nil
+    CV.glide, CV.reel = nil, nil
     zoom_end()
     wheel_xp_end()
     release_camera()
@@ -2237,7 +2511,7 @@ local function tick()
             if tr.phase == "out" then
                 CV.fade = M.clamp(e / FADE_TIME, 0, 1)
                 if e >= FADE_TIME then
-                    begin_shot(tr.def)
+                    begin_shot(tr.def, tr.dur)
                     tr.phase = "in"
                     tr.t0 = t
                 end
@@ -2812,6 +3086,11 @@ local function tab_shots()
     local changed, v = slider_row("In the cockpit", "cockpit_share", settings.cockpit_share, 0, 100, "%d%%", true)
     if changed then settings.cockpit_share = v; mark_dirty() end
     imgui.EndDisabled()
+    changed, v = slider_row("Showcase", "showcase_share", settings.showcase_share, 0, 100, "%d%%", true)
+    if changed then settings.showcase_share = v; mark_dirty() end
+    note("Outside shots that show off the aircraft, as Forza Horizon does: reels of close-ups ending on a hero "
+        .. "shot, reveals, sweeps along it. The rest suit what it's doing: a walkaround parked, a follow car "
+        .. "taxiing, a chase car on the runway, departures, approaches, formation in cruise.")
     changed, v = slider_row("Shortest shot", "shot_min", settings.shot_min, 3, 30, "%.0f s")
     if changed then
         settings.shot_min = v
