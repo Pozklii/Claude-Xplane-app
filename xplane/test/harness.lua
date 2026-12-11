@@ -423,6 +423,16 @@ local function frame(dt)
                     local dh = ((cam.heading - prev.h + 180) % 360) - 180
                     local rate = math.sqrt(dh * dh + (cam.pitch - prev.p) ^ 2) / dt * shot_zoom
                     note_motion("trackside", rate, sh.pan_cap * 1.5 + 2)
+                elseif sh.def.id == "spotter" then
+                    -- (the true angle the look turns through, the camera looking almost straight up at times)
+                    local function look(hd, pt)
+                        local h, p = math.rad(hd), math.rad(pt)
+                        return math.cos(p) * math.sin(h), math.sin(p), -math.cos(p) * math.cos(h)
+                    end
+                    local ax, ay, az = look(cam.heading, cam.pitch)
+                    local bx, by, bz = look(prev.h, prev.p)
+                    local rate = math.deg(math.acos(math.max(-1, math.min(1, ax * bx + ay * by + az * bz)))) / dt * shot_zoom
+                    note_motion("spotter", rate, sh.pan_cap * 1.5 + 2)
                 end
             end
             if not prev or prev.shot ~= sh then prev = { shot = sh } end
@@ -1168,6 +1178,88 @@ if lib then
     local _, no_showcase = shares("cruise", 120, 0, 3000)
     slide(35)
     check(all_showcase == 1 and no_showcase == 0, "Showcase at 100% is all showcase shots, at 0% none")
+
+    -- 10k. the spotter: at the fence, under the approach, past the runway end
+    check(taxi_s("spotter") > 0.05 and roll_s("spotter") > 0.05 and climb_s("spotter") > 0.05 and descend_s("spotter") > 0.05,
+        "spotters on the ground and low")
+    check(parked_s("spotter") == 0 and cruise_s("spotter") == 0, "not parked, nor in cruise")
+    local function fly() ac.agl = ac.y frame(1 / 30) end
+    -- cuts to spotter shots (setting the aircraft up each time) until one stands
+    -- where asked, and follows it through to its end
+    local function spot(variant, setup, accelerate)
+        for _ = 1, 20 do
+            cut_to(kinds.orbiting) -- (a shot that moves with the aircraft, while it's moved)
+            setup()
+            if accelerate then for _ = 1, 30 * 3 do ac.vx = ac.vx + accelerate / 30 fly() end end
+            cut_to(kinds.spotter)
+            fly()
+            local sh = CVt.shot
+            if sh and sh.def.id == "spotter" and sh.variant == variant then
+                local trace = {}
+                while CVt.shot == sh and #trace < 30 * 20 do
+                    if accelerate then ac.vx = ac.vx + accelerate / 30 end
+                    fly()
+                    if CVt.shot ~= sh then break end
+                    local p = place()
+                    p.pitch = cam.pitch
+                    p.fill = CVt.size * cam.zoom / (2 * p.dist * math.tan(math.rad(30)))
+                    p.lens_off = math.abs(cam.zoom / CVt.user_zoom - sh.lens) / sh.lens
+                    trace[#trace + 1] = p
+                end
+                return trace
+            end
+        end
+        return {}
+    end
+    local function span(trace, key)
+        local lo, hi = 1e9, -1e9
+        for _, p in ipairs(trace) do lo, hi = math.min(lo, p[key]), math.max(hi, p[key]) end
+        return lo, hi
+    end
+    measuring = true
+    set_mode("outside")
+    command("toggle")
+    seconds(2)
+    -- by a taxiway
+    local tr = spot("fence", function()
+        ac.y, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = 2.5, 8, 0, 0, 0, 0, 90, true
+    end)
+    local lo_h, hi_h = span(tr, "ground")
+    local lo_a, hi_a = span(tr, "ahead")
+    local lo_r = 1e9
+    for _, p in ipairs(tr) do lo_r = math.min(lo_r, math.abs(p.right)) end
+    local _, lens_off = span(tr, "lens_off")
+    print(string.format("  spotter by a taxiway: %.2f to %.2f m up, %.0f m out at closest, lens off its setting by %.3f at most",
+        lo_h, hi_h, lo_r, lens_off))
+    check(#tr > 30 and lo_h >= 1.6 and hi_h <= 1.8, "spotter: at head height")
+    check(lo_r >= 40 and lo_a < 0 and hi_a > 0, "by a taxiway: 40 m out or more, it taxis past")
+    check(lens_off < 0.02, "on a fixed lens, taxiing past slowly enough to follow")
+    -- under the approach
+    tr = spot("under", function()
+        ac.y, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = 400, 70, -4, 0, -2, 0, 90, false
+    end)
+    local _, steepest = span(tr, "pitch")
+    lo_r = 1e9
+    for _, p in ipairs(tr) do lo_r = math.min(lo_r, math.abs(p.right)) end
+    print(string.format("  spotter under the approach: %.0f m to one side, looking up %.0f degrees at most", lo_r, steepest))
+    check(#tr > 30 and tr[1].ahead > 0 and lo_r <= 250 and steepest > 35, "under the approach: it comes in over the spotter")
+    -- past the end of the takeoff run
+    tr = spot("end", function()
+        ac.y, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = 2.5, 30, 0, 0, 0, 0, 90, true
+    end, 2.5)
+    lo_a = span(tr, "ahead")
+    lo_h, hi_h = span(tr, "ground")
+    print(string.format("  spotter past the runway end: %.0f m ahead at the shot's end, lens %.1fx at first, the aircraft %.2f of the picture at first, %.2f at the end",
+        lo_a, tr[1] and tr[1].zoom or -1, tr[1] and tr[1].fill or -1, tr[#tr] and tr[#tr].fill or -1))
+    check(#tr > 30 and lo_a > 0 and tr[1].zoom > 1.5 and lo_h >= 1.6 and hi_h <= 1.8,
+        "past the runway end: on a long lens, ending before it gets there")
+    local _, end_fill = span(tr, "fill")
+    check(#tr > 30 and end_fill > 1.5 * tr[1].fill, "and it grows in the picture as it comes")
+    check(motion.spotter and motion.spotter.over == 0,
+        "spotters turn within the panning speed (peak " .. (motion.spotter and motion.spotter.peak or -1) .. " of it)")
+    measuring = false
+    command("toggle")
+    set_mode("mixed")
     -- back to parked on the ground for the tests that follow
     ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.onground = 2.5, 2.5, 0, 0, 0, 0, 0, true
     seconds(2)

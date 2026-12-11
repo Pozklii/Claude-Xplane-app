@@ -8,7 +8,8 @@
     flight path, or fixed to the airframe, and the pilot's view in the
     cockpit, with letterbox bars and fades. Shots suit what the aircraft is
     doing (a walkaround parked, a follow car taxiing, a chase car on the
-    runway, departures and approaches, formation in cruise), mixed with shots
+    runway, departures and approaches, formation in cruise, a spotter at the
+    airport on the ground and low), mixed with shots
     showing the aircraft off as Forza Horizon does a car (reels of close-ups
     ending on a hero shot, crane reveals, sweeps along its side). At sunrise and sunset cameras line up
     with the low sun; at night they stay close; terrain never hides the
@@ -45,7 +46,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.4"
+local VERSION = "3.5"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -459,6 +460,8 @@ local CV = {
     last_cam = nil,         -- where the outside camera last was, to glide from
     force_window = false,   -- the next cockpit shot is a window seat (Preview)
     reel = nil,             -- the rest of a showcase reel: { { def, dur }, ... }
+    accel = 0,              -- how fast it's speeding up along the ground (m/s/s)
+    gs_prev = nil,
 }
 
 local function now()
@@ -1103,7 +1106,9 @@ local MOUNTED = {
 --   flight    shots suited to what it's doing: a walkaround at head height
 --             parked, a follow car taxiing, a chase car on the runway, a
 --             departure from behind climbing out, a long lens head-on on the
---             way down, a photo ship in formation in cruise, and orbiting,
+--             way down, a photo ship in formation in cruise, a spotter at the
+--             airport (at the fence, under the approach, past the runway
+--             end) on the ground and low, and orbiting,
 --             trackside, mounted and from-below shots weighted by phase.
 --
 -- Both are picked as one shot ends, like any other: none cuts in when
@@ -1432,6 +1437,104 @@ local DEPARTURE = {
     update = trackside_update,
 }
 
+-- A spotter at the airport (taxiing, on the runway, low): standing at head
+-- height with a long lens, following the aircraft by hand, a fraction late.
+-- Where it stands:
+--   fence  beside where the aircraft will pass during the shot, 100-300 m
+--          out (40-120 m from a taxiway);
+--   under  on the way down, almost under the approach, as it comes over;
+--   end    on the takeoff roll, past the end of the run, watching it come
+--          and lift off (the shot ending before it gets there).
+-- The lens is fixed, the aircraft filling much of the picture where it comes
+-- closest, so it grows as it comes; it never lets it shrink to a speck far
+-- off, and zooms out when following it would turn faster than the panning
+-- speed allows.
+local function spotter_fence(s, c)
+    local T = s.duration * M.rand(0.55, 0.75)
+    local lat = (c.onground and c.gs < 15) and M.rand(40, 120) or M.rand(100, 300)
+    lat = math.max(lat, math.max(c.gs, 1) / rad(s.pan_cap))
+    if not plan_trackside(s, c, T, light_side(c) * lat, 0, true) or not s.ground then return false end
+    local g = terrain_y(s.px, c.y, s.pz) or (c.y - c.agl)
+    local ay = math.max(c.y + c.vy * T, c.y - c.agl)
+    s.variant = "fence"
+    s.closest = sqrt((c.x + c.vx * T - s.px) ^ 2 + (ay - g - s.height) ^ 2 + (c.z + c.vz * T - s.pz) ^ 2)
+    return true
+end
+
+local function spotter_under(s, c)
+    local T = s.duration * M.rand(0.55, 0.75)
+    local h = c.agl + c.vy * T -- (its height above the ground as it comes over)
+    if h < 30 then return false end
+    local lat, need = math.max(40, 0.4 * h), math.max(c.gs, 1) / rad(s.pan_cap)
+    if h * h + lat * lat < need * need then lat = sqrt(need * need - h * h) end
+    if lat > 250 then return false end
+    local tr, side = rad(c.track), M.sign()
+    s.px, s.pz = c.x + c.vx * T + cos(tr) * lat * side, c.z + c.vz * T + sin(tr) * lat * side
+    s.ground, s.py = true, nil
+    if not trackside_sees(s, c) then return false end
+    s.variant, s.closest = "under", sqrt(h * h + lat * lat)
+    return true
+end
+
+local function spotter_end(s, c)
+    local a = M.clamp(CV.accel, 0.5, 4)
+    local function along(t) return c.gs * t + 0.5 * a * t * t end
+    local T = s.duration + M.rand(4, 7) -- (it gets there well after the shot)
+    local lat = clearance(c) + M.rand(20, 60)
+    local tr, side = rad(c.track), M.sign()
+    s.px = c.x + sin(tr) * along(T) + cos(tr) * lat * side
+    s.pz = c.z - cos(tr) * along(T) + sin(tr) * lat * side
+    s.ground, s.py = true, nil
+    if not trackside_sees(s, c) then return false end
+    s.variant, s.closest = "end", sqrt((along(T) - along(s.duration)) ^ 2 + lat * lat) -- (where the shot ends)
+    return true
+end
+
+local function spotter_update(s, c, t, out)
+    local py = (terrain_y(s.px, c.y, s.pz) or (c.y - c.agl)) + s.height
+    local dx, dy, dz = c.x - s.px, c.y - py, c.z - s.pz
+    local d = math.max(sqrt(dx * dx + dy * dy + dz * dz), 0.01)
+    dx, dy, dz = dx / d, dy / d, dz / d
+    -- followed by hand: the look catches up a fraction late
+    if s.lx then
+        local k = M.smooth(c.dt, 0.25)
+        local lx, ly, lz = s.lx + (dx - s.lx) * k, s.ly + (dy - s.ly) * k, s.lz + (dz - s.lz) * k
+        local n = math.max(sqrt(lx * lx + ly * ly + lz * lz), 1e-6)
+        lx, ly, lz = lx / n, ly / n, lz / n
+        if c.dt > 0 then
+            local turn = deg(math.acos(M.clamp(lx * s.lx + ly * s.ly + lz * s.lz, -1, 1))) / c.dt
+            s.turn = s.turn and (s.turn + (turn - s.turn) * M.smooth(c.dt, 0.2)) or turn
+        end
+        s.lx, s.ly, s.lz = lx, ly, lz
+    else
+        s.lx, s.ly, s.lz = dx, dy, dz
+    end
+    local zoom = math.max(s.lens, framing_zoom(c.size, d, 0.12))
+    local turn = math.max(s.turn or 0, peak_turn(c, s.px, py, s.pz, 0.6))
+    if turn > 0.01 then zoom = math.min(zoom, s.pan_cap / turn) end
+    zoom = M.clamp(zoom, 1, 10)
+    local tau = (s.zoom and zoom < s.zoom) and 0.12 or 0.6 -- (out quickly, in gently)
+    s.zoom = s.zoom and (s.zoom + (zoom - s.zoom) * M.smooth(c.dt, tau)) or zoom
+    out.x, out.y, out.z = s.px, py, s.pz
+    out.heading, out.pitch = M.look_at(0, 0, 0, s.lx, s.ly, s.lz)
+    out.roll, out.zoom = 0, s.zoom
+end
+
+local SPOTTER = {
+    id = "spotter", kind = "outside", min_gs = 5,
+    init = function(s, c)
+        s.pan_cap, s.height, s.f = pan_cap(s), M.rand(1.65, 1.75), M.rand(0.55, 0.8)
+        local landing = not c.onground and c.vy < -1.5
+        local takeoff = c.onground and CV.accel > 0.5 and c.gs > 20
+        local r = math.random()
+        local placed = (landing and r < 0.5 and spotter_under(s, c)) or (takeoff and r < 0.5 and spotter_end(s, c))
+            or spotter_fence(s, c)
+        if not placed then return orbit_instead(s, c) end
+        s.lens = M.clamp(framing_zoom(c.size, s.closest, s.f), 1, 10)
+    end,
+    update = spotter_update,
+}
+
 -- A showcase reel: picked like a shot, played as quick close-ups cut together
 -- and a hero shot (see next_shot).
 local REEL = { id = "reel", kind = "outside", reel = true }
@@ -1454,6 +1557,7 @@ SHOTS = {
         MIX(DEPARTURE, 0, 0, 0, 0.5, 0, 1, function(c) return c.vy > 1.5 end),
         MIX(APPROACH, 0, 0, 0, 0.5, 0, 1.5, function(c) return c.vy < -1.5 end),
         MIX(FORMATION, 0, 0, 0, 0, 0.6),
+        MIX(SPOTTER, 0, 0.4, 0.45, 0.45, 0, 1.2),
     },
     showcase = {
         MIX(REEL, 0.35, 0.35, 0.3, 0.35, 0.35),
@@ -2366,11 +2470,15 @@ local function update_cockpit_shot(s, t)
     write_head(e.x + dx, e.y + dy, e.z + dz, psi, the, phi)
 end
 
--- Each frame: what the aircraft is doing, and the light.
-local function watch_flight()
+-- Each frame: what the aircraft is doing, how fast it's speeding up, and the light.
+local function watch_flight(dt)
     local cond = conditions()
     CV.phase = cond.phase
     CV.light, CV.sun_h, CV.sun_p = light()
+    if CV.gs_prev and dt > 0 then
+        CV.accel = CV.accel + ((cond.gs - CV.gs_prev) / dt - CV.accel) * M.smooth(dt, 1.0)
+    end
+    CV.gs_prev = cond.gs
     return cond
 end
 
@@ -2460,7 +2568,7 @@ local function tick()
         CV.last_input = t
         CV.afk_armed = true
     end
-    local cond = watch_flight()
+    local cond = watch_flight(dt)
     watch_cloud(t)
     check_taken_keys(t)
     if CV.wheel_cmd and (t >= CV.wheel_until or not CV.active or outside_shot()) then wheel_xp_end() end
