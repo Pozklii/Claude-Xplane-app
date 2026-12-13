@@ -62,8 +62,69 @@ static void init(void) {
     DR *es = add("sim/flightmodel2/engines/starter_is_running", 16); es->vi = eng_starter; es->n = 16;
 }
 
-static int cmd_dummy;
-void *XPLMFindCommand(const char *name) { return strncmp(name, "sim/", 4) ? 0 : &cmd_dummy; }
+// commands: X-Plane's own (any sim/ name), with handlers run before X-Plane's
+typedef int (*cmd_f)(void *, int, void *);
+static char cmd_names[64][128];
+static int ncmds = 0;
+static struct { void *cmd; cmd_f f; int before; void *refcon; } handlers[16];
+static int nhandlers = 0;
+void *XPLMFindCommand(const char *name) {
+    if (strncmp(name, "sim/", 4)) return 0;
+    for (int i = 0; i < ncmds; i++) if (!strcmp(cmd_names[i], name)) return cmd_names[i];
+    if (ncmds == 64) return 0;
+    strncpy(cmd_names[ncmds], name, 127);
+    return cmd_names[ncmds++];
+}
+void XPLMRegisterCommandHandler(void *cmd, cmd_f f, int before, void *refcon) {
+    if (nhandlers < 16) { handlers[nhandlers].cmd = cmd; handlers[nhandlers].f = f; handlers[nhandlers].before = before; handlers[nhandlers].refcon = refcon; nhandlers++; }
+}
+void XPLMUnregisterCommandHandler(void *cmd, cmd_f f, int before, void *refcon) {
+    for (int i = 0; i < nhandlers; i++)
+        if (handlers[i].cmd == cmd && handlers[i].f == f && handlers[i].before == before && handlers[i].refcon == refcon) {
+            handlers[i] = handlers[--nhandlers];
+            return;
+        }
+}
+// a phase of a command, as X-Plane runs it: 1 if X-Plane's own handler ran
+int mock_command(const char *name, int phase) {
+    void *cmd = XPLMFindCommand(name);
+    for (int i = 0; i < nhandlers; i++)
+        if (handlers[i].cmd == cmd && handlers[i].before && !handlers[i].f(cmd, phase, handlers[i].refcon)) return 0;
+    return 1;
+}
+int mock_handlers(const char *name) {
+    void *cmd = XPLMFindCommand(name);
+    int n = 0;
+    for (int i = 0; i < nhandlers; i++) if (handlers[i].cmd == cmd) n++;
+    return n;
+}
+
+// flight loops (the classic API): called by mock_run_loops when due
+typedef float (*loop_f)(float, float, int, void *);
+static struct { loop_f f; void *refcon; float next; int active; } loops[8];
+static int nloops = 0, loop_counter = 0;
+static void schedule(int i, float interval) {
+    if (interval == 0) loops[i].active = 0;
+    else { loops[i].active = 1; loops[i].next = interval > 0 ? elapsed + interval : elapsed; }
+}
+void XPLMRegisterFlightLoopCallback(loop_f f, float interval, void *refcon) {
+    if (nloops == 8) return;
+    loops[nloops].f = f; loops[nloops].refcon = refcon;
+    schedule(nloops++, interval);
+}
+void XPLMUnregisterFlightLoopCallback(loop_f f, void *refcon) {
+    for (int i = 0; i < nloops; i++) if (loops[i].f == f && loops[i].refcon == refcon) { loops[i] = loops[--nloops]; return; }
+}
+void XPLMSetFlightLoopCallbackInterval(loop_f f, float interval, int relative, void *refcon) {
+    for (int i = 0; i < nloops; i++) if (loops[i].f == f && loops[i].refcon == refcon) schedule(i, interval);
+}
+void mock_run_loops(void) {
+    loop_counter++;
+    for (int i = 0; i < nloops; i++)
+        if (loops[i].active && elapsed >= loops[i].next) schedule(i, loops[i].f(0, 0, loop_counter, loops[i].refcon));
+}
+int mock_loops(void) { return nloops; }
+int mock_loops_active(void) { int n = 0; for (int i = 0; i < nloops; i++) n += loops[i].active; return n; }
 void *XPLMFindDataRef(const char *name) { init(); for (int i = 0; i < ndrs; i++) if (!strcmp(drs[i].name, name)) return &drs[i]; return 0; }
 int XPLMGetDatai(void *r) { return r ? ((DR *)r)->i : 0; }
 void XPLMSetDatai(void *r, int v) { if (r) ((DR *)r)->i = v; }

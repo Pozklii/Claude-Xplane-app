@@ -19,7 +19,9 @@
     while with no keyboard, mouse or joystick input (any input ends it again).
     X-Plane's zoom keys (+ and -) and the mouse wheel zoom the cinematic
     camera (in every shot, cockpit included), and X-Plane's depth of field
-    stays focused on the aircraft.
+    stays focused on the aircraft. X-Plane's screenshot key doesn't end it,
+    and the window and messages step out of the screenshot, as X-Plane's
+    own windows do.
 
     Install: copy this file to X-Plane 12/Resources/plugins/FlyWithLua/Scripts/
     It used to be called cinematic_view.lua: remove that file if it's there
@@ -46,7 +48,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.6"
+local VERSION = "3.7"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -276,6 +278,13 @@ do
         cdef("float XPLMGetElapsedTime(void);")
         cdef("void XPLMControlCamera(int, void *, void *);")
         cdef("void XPLMDontControlCamera(void);")
+        cdef("typedef int (*forza_views_cmd_f)(void *, int, void *);")
+        cdef("typedef float (*forza_views_loop_f)(float, float, int, void *);")
+        cdef("void XPLMRegisterCommandHandler(void *, void *, int, void *);")
+        cdef("void XPLMUnregisterCommandHandler(void *, void *, int, void *);")
+        cdef("void XPLMRegisterFlightLoopCallback(void *, float, void *);")
+        cdef("void XPLMUnregisterFlightLoopCallback(void *, void *);")
+        cdef("void XPLMSetFlightLoopCallbackInterval(void *, float, int, void *);")
         cdef("void *XPLMCreateProbe(int);")
         cdef("void XPLMDestroyProbe(void *);")
         cdef("int XPLMProbeTerrainXYZ(void *, float, float, float, void *);")
@@ -2002,6 +2011,165 @@ local function release_camera()
 end
 
 ------------------------------------------------------------------------------
+-- Screenshots: like X-Plane's own windows, ours and our messages step aside
+-- for X-Plane's screenshot, and the key that takes one isn't input that ends
+-- a cinematic. A handler on X-Plane's command holds the screenshot back while
+-- they go, for a couple of frames, then sends it on.
+------------------------------------------------------------------------------
+
+local SNAP = { ok = false, hooked = false, state = nil }
+do
+    local CMD = "sim/operation/screenshot"
+    local HIDDEN_FRAMES = 2 -- frames drawn without them before the screenshot
+    local BACK_AFTER = 0.3  -- seconds after it before the window comes back
+    local STALE = 1.0       -- seconds without a frame: FlyWithLua has stopped
+
+    -- our window, if it's in X-Plane's picture (not popped out into a
+    -- window of its own, or in VR)
+    local function window_in_picture()
+        local w = CV.wnd
+        if not (w and float_wnd_get_visible and float_wnd_set_visible) then return nil end
+        if not float_wnd_get_visible(w) then return nil end
+        if float_wnd_is_popped and float_wnd_is_popped(w) then return nil end
+        if float_wnd_is_vr and float_wnd_is_vr(w) then return nil end
+        return w
+    end
+
+    local function bring_back(s)
+        if not (s and s.wnd) then return end
+        if CV.wnd == s.wnd then
+            float_wnd_set_visible(s.wnd, true)
+        elseif s.reopen and CV.wnd == nil and SNAP.open_window then
+            SNAP.open_window() -- (a FlyWithLua that closes hidden windows)
+        end
+    end
+
+    -- X-Plane calls this before its own handler, for each phase of the
+    -- command: 1 lets X-Plane take the screenshot, 0 holds it back
+    local function handler(phase)
+        CV.snap_seen = true -- (the key or button that sent it isn't input)
+        CV.ignore_buttons_until = math.max(CV.ignore_buttons_until, now() + 0.5)
+        -- (with no frame loop to send it on, it can't wait: XPLMGetElapsedTime
+        -- counts on while paused, so this also covers a pause that stopped it)
+        if SNAP.sending or now() - CV.last_tick > 0.5 then return 1 end
+        if phase == 0 then
+            local s = SNAP.state
+            if s and s.taken then
+                s.back_at = now() + BACK_AFTER -- (another, while they're still away)
+                SNAP.held = false
+            elseif s then
+                SNAP.held = true -- (one's already waiting: this is it)
+            else
+                local w = window_in_picture()
+                SNAP.held = w ~= nil or (CV.toast_text ~= nil and now() < CV.toast_until)
+                if SNAP.held then
+                    SNAP.state = { frames = 0, wnd = w }
+                    if w then float_wnd_set_visible(w, false) end
+                end
+            end
+        end
+        return SNAP.held and 0 or 1
+    end
+
+    -- Kept out of JIT-compiled code: X-Plane calls back into Lua from it.
+    local function send()
+        SNAP.sending = true
+        pcall(command_once, CMD)
+        SNAP.sending = false
+    end
+    if jit and jit.off then jit.off(send) end
+
+    local function unhook()
+        if SNAP.hooked then
+            SNAP.hooked = false
+            pcall(XP.lib.XPLMUnregisterCommandHandler, SNAP.cmd, SNAP.cb_ptr, 1, nil)
+        end
+        local s = SNAP.state
+        SNAP.state, SNAP.held = nil, false
+        pcall(bring_back, s)
+    end
+
+    if XP.lib then
+        SNAP.ok = pcall(function()
+            local ffi = XP.ffi
+            SNAP.cmd = XP.lib.XPLMFindCommand(CMD)
+            assert(SNAP.cmd ~= nil, "no screenshot command")
+            SNAP.cb = ffi.cast("forza_views_cmd_f", function(cmd, phase, refcon)
+                local fine, r = pcall(handler, phase)
+                if fine then return r end
+                return 1 -- (never stand in the way of X-Plane's screenshot)
+            end)
+            SNAP.cb_ptr = ffi.cast("void *", SNAP.cb)
+            -- The watchdog: X-Plane mustn't call into Lua after FlyWithLua
+            -- closes it, and if a script's error has stopped FlyWithLua, it
+            -- closes it on the next reload without our exit code. So if the
+            -- frames stop, the handler goes; they start again, it's back.
+            SNAP.loop_cb = ffi.cast("forza_views_loop_f", function()
+                local fine, again = pcall(function()
+                    if now() - CV.heartbeat <= STALE then return 0.25 end
+                    unhook()
+                    return 0 -- (and sleep until the frames wake it)
+                end)
+                if fine then return again end
+                pcall(unhook)
+                return 0
+            end)
+            SNAP.loop_ptr = ffi.cast("void *", SNAP.loop_cb)
+        end)
+    end
+
+    -- Each frame: the handler and its watchdog in place, and a screenshot
+    -- that's waiting sent when they're out of the picture.
+    function SNAP.step()
+        if CV.snap_seen then
+            CV.snap_seen = false
+            CV.input_flag = false
+        end
+        if SNAP.ok and not SNAP.hooked then
+            SNAP.ok = pcall(function()
+                if SNAP.loop_on then
+                    XP.lib.XPLMSetFlightLoopCallbackInterval(SNAP.loop_ptr, 0.25, 1, nil)
+                else
+                    XP.lib.XPLMRegisterFlightLoopCallback(SNAP.loop_ptr, 0.25, nil)
+                    SNAP.loop_on = true
+                end
+                XP.lib.XPLMRegisterCommandHandler(SNAP.cmd, SNAP.cb_ptr, 1, nil)
+                SNAP.hooked = true
+            end)
+        end
+        local s = SNAP.state
+        if not s then return end
+        s.frames = s.frames + 1
+        if not s.taken then
+            if s.frames > HIDDEN_FRAMES then
+                s.taken, s.frames, s.back_at = true, 0, now() + BACK_AFTER
+                send()
+            end
+        elseif s.frames >= 3 and now() >= s.back_at then
+            SNAP.state = nil
+            bring_back(s)
+        end
+    end
+
+    -- Our window closed while hidden (only a FlyWithLua that closes hidden
+    -- windows does that): open it again afterwards.
+    function SNAP.window_closed()
+        local s = SNAP.state
+        if s and s.wnd then s.reopen = true end
+    end
+
+    -- On exit, and first of everyone's on-exit code: let go of X-Plane.
+    function SNAP.release()
+        unhook()
+        if SNAP.loop_on then
+            SNAP.loop_on = false
+            pcall(XP.lib.XPLMUnregisterFlightLoopCallback, SNAP.loop_ptr, nil)
+        end
+        SNAP.ok = false
+    end
+end
+
+------------------------------------------------------------------------------
 -- Choosing and running shots
 ------------------------------------------------------------------------------
 
@@ -2579,6 +2747,7 @@ local function tick()
     CV.last_tick = t
 
     if CV.disabled then return end
+    SNAP.step()
 
     if CV.cam_error then
         report_error("camera", CV.cam_error)
@@ -2712,7 +2881,7 @@ local function draw()
     elseif CV.bars > target then
         CV.bars = math.max(target, CV.bars - dt / 0.35)
     end
-    local toast_on = CV.toast_text and t < CV.toast_until
+    local toast_on = CV.toast_text and t < CV.toast_until and not SNAP.state -- (not in screenshots)
     -- if the frame loop has stopped, draw nothing rather than risk a stuck black screen
     local ticking = t - CV.last_tick < 1.0
     local fade = (CV.active and ticking) and CV.fade or 0
@@ -2752,6 +2921,7 @@ end
 local function toggle_settings()
     CV.capturing = nil
     if CV.wnd then
+        if SNAP.state then SNAP.state.wnd = nil end -- (closed for good, not for a screenshot)
         float_wnd_destroy(CV.wnd)
         CV.wnd = nil
         return
@@ -2765,6 +2935,7 @@ local function toggle_settings()
     float_wnd_set_imgui_builder(CV.wnd, "ForzaViews_build_settings")
     float_wnd_set_onclose(CV.wnd, "ForzaViews_settings_closed")
 end
+SNAP.open_window = toggle_settings
 
 ------------------------------------------------------------------------------
 -- Actions and their keys
@@ -2884,7 +3055,6 @@ local ZOOM_KEYS = { [0xB0] = 1, [0x6B] = 1, [0xB1] = -1, [0x6D] = -1 }
 -- until they're let go. FlyWithLua reports X-Plane's key repeats as releases,
 -- so a release doesn't mean the key is up: a key counts as held until it's
 -- let go quickly after the press (a tap) or its events stop coming.
-local TAP_TIME = 0.2 -- key repeats never start this soon after a press
 
 local function take_key(vk, on_end, on_resume)
     local t = now()
@@ -2919,7 +3089,7 @@ local function taken_key_event(vk, pressed)
         end
         return true
     end
-    if not pressed and k.events == 0 and t - k.t0 < TAP_TIME then
+    if not pressed and k.events == 0 and t - k.t0 < 0.2 then -- (key repeats never start this soon after a press)
         let_go(vk)
         return true
     end
@@ -2991,8 +3161,9 @@ local UI = {
     amber = "#E8A33D", amber_hi = "#F2B95F", red = "#E05A4F", red_hi = "#EA7A70",
     dark = "#1A1C20", tab = "#22252A", frame = "#2C3036", frame_hi = "#383D44", frame_on = "#42474F",
     line = "#34383F", cap = "#5A5F68", muted = "#A2A6AD",
+    label_w = 130, -- where a control starts after its label
+    mode_short = { mixed = "Mixed", outside = "Outside", cockpit = "Cockpit" },
 }
-local LABEL_W = 130 -- where a control starts after its label
 
 -- A colour as imgui packs it (0xAABBGGRR).
 local function abgr(hex, alpha)
@@ -3062,9 +3233,9 @@ end
 
 -- A note under the controls, lined up with them.
 local function note(text)
-    imgui.Indent(LABEL_W)
+    imgui.Indent(UI.label_w)
     muted_text(text, true)
-    imgui.Unindent(LABEL_W)
+    imgui.Unindent(UI.label_w)
 end
 
 local function checkbox(label, key)
@@ -3080,7 +3251,7 @@ end
 local function slider_row(label, id, value, lo, hi, fmt, int, room)
     imgui.AlignTextToFramePadding()
     imgui.TextUnformatted(label)
-    imgui.SameLine(LABEL_W)
+    imgui.SameLine(UI.label_w)
     imgui.SetNextItemWidth(-(room or 1))
     if int then return imgui.SliderInt("##" .. id, value, lo, hi, fmt) end
     return imgui.SliderFloat("##" .. id, value, lo, hi, fmt)
@@ -3108,7 +3279,6 @@ local function status_parts()
         string.format("no input for %d s", math.floor(idle)), UI.amber, M.clamp(idle / settings.afk_timeout, 0, 1)
 end
 
-local MODE_SHORT = { mixed = "Mixed", outside = "Outside", cockpit = "Cockpit" }
 
 local function header()
     local status, detail, color, progress = status_parts()
@@ -3118,7 +3288,7 @@ local function header()
     imgui.SameLine()
     imgui.TextUnformatted(status)
     local dw = imgui.CalcTextSize(detail)
-    imgui.SameLine(math.max(LABEL_W, imgui.GetWindowWidth() - dw - 12))
+    imgui.SameLine(math.max(UI.label_w, imgui.GetWindowWidth() - dw - 12))
     muted_text(detail)
     n = push_color("PlotHistogram", color)
     imgui.ProgressBar(progress, -1, 4, "")
@@ -3149,7 +3319,7 @@ local function header()
     for i, mode in ipairs(MODES) do
         if i > 1 then imgui.SameLine(0, 4) end
         local k = (settings.mode == mode) and push_button(UI.amber, UI.amber_hi) or 0
-        if imgui.Button(MODE_SHORT[mode] .. "##mode", w, 26) then
+        if imgui.Button(UI.mode_short[mode] .. "##mode", w, 26) then
             local changed = settings.mode ~= mode
             if changed then
                 settings.mode = mode
@@ -3195,7 +3365,7 @@ local function tab_camera()
 
     section("PICTURE")
     checkbox("Letterbox bars", "letterbox")
-    imgui.SameLine(LABEL_W + 70)
+    imgui.SameLine(UI.label_w + 70)
     checkbox("Fades", "fades")
     if not XP.camera_ok then
         imgui.Spacing()
@@ -3288,7 +3458,7 @@ local function tab_keys()
         local capturing = CV.capturing == a.id
         imgui.AlignTextToFramePadding()
         imgui.TextUnformatted(a.label)
-        imgui.SameLine(LABEL_W + 20)
+        imgui.SameLine(UI.label_w + 20)
         if capturing then
             local n = push_color("Text", UI.amber)
             imgui.TextUnformatted("Press a key...")
@@ -3367,6 +3537,7 @@ end)
 ForzaViews_toggle_settings = guarded("settings", toggle_settings)
 ForzaViews_build_settings = guarded("settings window", build_settings)
 function ForzaViews_settings_closed()
+    pcall(SNAP.window_closed)
     CV.wnd = nil
     CV.capturing = nil
 end
@@ -3395,7 +3566,10 @@ ForzaViews_on_wheel = guarded("mouse wheel", function()
     end
 end)
 
+function ForzaViews_release_hooks() pcall(SNAP.release) end
+
 function ForzaViews_on_exit()
+    ForzaViews_release_hooks()
     pcall(function()
         if CV.active then stop("exit") end
         if CV.saved_head and CV.restore_frames > 0 then
@@ -3449,6 +3623,11 @@ do_on_keystroke("ForzaViews_on_key()")
 do_on_mouse_click("ForzaViews_on_mouse()")
 do_on_mouse_wheel("ForzaViews_on_wheel()")
 do_on_exit("ForzaViews_on_exit()")
+-- and the screenshot handler let go first of everyone's on-exit code, so an
+-- error in another script's can't leave X-Plane calling into a closed Lua
+if type(DO_ON_EXIT_LUA_CODE) == "string" then
+    DO_ON_EXIT_LUA_CODE = "pcall(ForzaViews_release_hooks)\n" .. DO_ON_EXIT_LUA_CODE
+end
 
 -- every action as an X-Plane command too, for joystick buttons (the release
 -- is handled for all of them, so letting go of the button isn't "input")

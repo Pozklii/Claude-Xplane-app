@@ -25,7 +25,9 @@ function do_every_draw(c) table.insert(chunks.draw, c) end
 function do_on_keystroke(c) table.insert(chunks.key, c) end
 function do_on_mouse_click(c) table.insert(chunks.click, c) end
 function do_on_mouse_wheel(c) table.insert(chunks.wheel, c) end
-function do_on_exit(c) table.insert(exit_code, c) end
+-- (as FlyWithLua.ini keeps it, with code from an earlier script that fails)
+DO_ON_EXIT_LUA_CODE = "-- Never touch this variable or FylWithLua will crash!\nerror('an earlier script fails on exit')"
+function do_on_exit(c) table.insert(exit_code, c) DO_ON_EXIT_LUA_CODE = DO_ON_EXIT_LUA_CODE .. "\n" .. c end
 function create_command(name, desc, b, c, e) commands[name] = b command_ends[name] = e end
 function add_macro(name, a) macros[name] = a end
 function logMsg(s) table.insert(logs, s) end
@@ -89,7 +91,16 @@ function imgui.SliderInt(l, v, a, b, f) assert(type(v) == "number", l) table.ins
 function imgui.SliderFloat(l, v, a, b, f) assert(type(v) == "number", l) table.insert(widgets, l) if clicked(l) then return true, imgui_clicks[l] end return false, v end
 function imgui.RadioButton(l, active) table.insert(widgets, l) return clicked(l) == true end
 local windows = {}
-function float_wnd_create(w, h, d, im) assert(im == true) local wnd = { w = w } windows[wnd] = true return wnd end
+function float_wnd_create(w, h, d, im) assert(im == true) local wnd = { w = w, visible = true } windows[wnd] = true return wnd end
+function float_wnd_get_visible(w) return windows[w] ~= nil and w.visible end
+function float_wnd_is_popped(w) return w.popped == true end
+function float_wnd_is_vr(w) return false end
+-- (FlyWithLua_closes_hidden: as a FlyWithLua that closes a window once it's hidden would)
+function float_wnd_set_visible(w, v)
+    assert(windows[w], "set_visible on a closed window")
+    w.visible = v == true or v == 1
+    if not w.visible and FlyWithLua_closes_hidden then windows[w] = nil _G[w.onclose]() end
+end
 function float_wnd_set_title(w, t) end
 function float_wnd_set_imgui_builder(w, name) w.builder = name end
 function float_wnd_set_onclose(w, name) w.onclose = name end
@@ -109,6 +120,8 @@ if mode == "ffi" then
         void mock_set_wall(float z0, float z1, float h); void mock_set_cloud(int i, float base, float tops, float cover);
         void mock_set_gear(int i, float deploy); void mock_set_tire(int i, float x, float y, float z);
         void mock_set_engine(int i, int running, int starter); void mock_set_engine_at(int i, float x, float y, float z);
+        int mock_command(const char *name, int phase); int mock_handlers(const char *name);
+        void mock_run_loops(void); int mock_loops(void); int mock_loops_active(void);
         void *XPLMFindDataRef(const char *); int XPLMGetDatai(void *); void XPLMSetDatai(void *, int);
         float XPLMGetDataf(void *); void XPLMSetDataf(void *, float); double XPLMGetDatad(void *);
     ]]
@@ -160,6 +173,12 @@ function command_end(c) table.insert(command_log, "end " .. c) held_commands[c] 
 function command_once(c)
     table.insert(command_log, c)
     if VIEWS[c] then set_i("sim/graphics/view/view_type", VIEWS[c]) end
+    -- X-Plane's screenshot, through the handlers on it
+    if c == "sim/operation/screenshot" and lib then
+        local ran = lib.mock_command(c, 0) == 1
+        lib.mock_command(c, 2)
+        if ran and harness_xp_screenshot then harness_xp_screenshot() end
+    end
 end
 
 local function run(list) for _, c in ipairs(list) do local f = assert(loadstring(c)) f() end end
@@ -326,6 +345,7 @@ local function frame(dt)
     ac.z = ac.z + ac.vz * dt
     push_aircraft()
     run(chunks.frame)
+    if lib then lib.mock_run_loops() end
     if CVt.shot and CVt.shot ~= shot_log.last then
         shots_seen[CVt.shot.def.id] = true
         table.insert(shot_log, CVt.shot.def.id)
@@ -450,9 +470,11 @@ local function frame(dt)
         stats.cockpit_all = stats.cockpit_all + 1
         if math.abs(get_f("sim/graphics/view/pilots_head_psi")) > 1 then stats.head_moved = true end
     end
+    local strings_before = #drawn.strings
     in_draw = true
     run(chunks.draw)
     in_draw = false
+    drawn.last_strings = #drawn.strings - strings_before
 end
 
 local function seconds(n, dt) dt = dt or 1 / 30 for _ = 1, math.floor(n / dt + 0.5) do frame(dt) end end
@@ -1813,6 +1835,163 @@ check(ini_text():find("afk_safe_only = true", 1, true), "the option is saved")
 ac.y, ac.agl, ac.vx, ac.onground = 2.5, 2.5, 0, true
 command("settings")
 
+-- 14e. screenshots: X-Plane's screenshot key doesn't end a cinematic, and the
+-- window and messages step out of the picture while it's taken
+if lib then do
+    local SHOT, SHOT_KEY, SHOT_MODS = "sim/operation/screenshot", 0x20, { shift = true }
+    local SNAPt = upvalue(upvalue(ForzaViews_tick, "fn"), "SNAP")
+    local taken = {}
+    harness_xp_screenshot = function()
+        local w = next(windows)
+        table.insert(taken, { T = T, wnd = w and w.visible or false, strings = drawn.last_strings })
+    end
+    -- the user presses X-Plane's screenshot key (or a joystick button for it):
+    -- FlyWithLua sees the key, then X-Plane runs the command
+    local function press(button)
+        if button then lib.mock_set_button(button, 1) else key(SHOT_KEY, "pressed", SHOT_MODS) end
+        local now_taken = lib.mock_command(SHOT, 0) == 1
+        if now_taken then harness_xp_screenshot() end
+        for _ = 1, button and 9 or 2 do frame(1 / 30) end -- (a button held long enough to be seen)
+        if button then lib.mock_set_button(button, 0) else key(SHOT_KEY, "released", SHOT_MODS) end
+        lib.mock_command(SHOT, 2)
+        return now_taken
+    end
+    MOUSE_X = MOUSE_X + 10 -- (input: no auto-start meanwhile)
+    if next(windows) then command("settings") end
+    if CVt.active then command("toggle") end
+    seconds(4) -- (no messages left)
+    check(lib.mock_handlers(SHOT) == 1 and lib.mock_loops() == 1 and lib.mock_loops_active() == 1,
+        "a handler on X-Plane's screenshot command, with its watchdog")
+
+    -- nothing of ours on screen: X-Plane takes it straight away
+    local n0 = #taken
+    check(press() and #taken == n0 + 1, "with nothing of ours on screen, X-Plane takes it at once")
+    seconds(1)
+    check(#taken == n0 + 1, "just the once")
+
+    -- the window open: it goes, X-Plane takes it, it comes back
+    command("settings")
+    local w = next(windows)
+    seconds(0.5)
+    n0 = #taken
+    key(SHOT_KEY, "pressed", SHOT_MODS)
+    check(lib.mock_command(SHOT, 0) == 0 and #taken == n0, "with the window open, the screenshot waits")
+    check(w.visible == false, "while the window goes")
+    local before = 0
+    for i = 1, 10 do
+        frame(1 / 30)
+        if i == 2 then
+            key(SHOT_KEY, "released", SHOT_MODS)
+            check(lib.mock_command(SHOT, 2) == 0, "(the key's release waits with it)")
+        end
+        if #taken == n0 then
+            before = before + 1
+            check(not w.visible, "frames drawn without the window")
+        end
+    end
+    check(#taken == n0 + 1, "then X-Plane takes it, once: " .. (#taken - n0))
+    check(taken[#taken] and taken[#taken].wnd == false, "without the window in it")
+    check(before >= 2 and before <= 3, "a couple of frames later: " .. before)
+    seconds(0.5)
+    check(w.visible and next(windows) == w and SNAPt.state == nil, "and then the window's back")
+
+    -- popped out into a window of its own, it's not in X-Plane's picture: nothing to wait for
+    w.popped = true
+    n0 = #taken
+    check(press() and w.visible, "a popped-out window stays, and the screenshot doesn't wait")
+    w.popped = nil
+    seconds(1)
+
+    -- a FlyWithLua that closes a window once it's hidden: it opens again afterwards
+    FlyWithLua_closes_hidden = true
+    n0 = #taken
+    press()
+    seconds(1)
+    FlyWithLua_closes_hidden = nil
+    local w2 = next(windows)
+    check(#taken == n0 + 1 and taken[#taken].wnd == false, "screenshot taken")
+    check(w2 and w2 ~= w and w2.visible, "the window closed by FlyWithLua opens again")
+    command("settings")
+    check(next(windows) == nil, "(and closes as usual)")
+
+    -- a message on screen: it goes too, and comes back
+    command("toggle_afk")
+    seconds(0.3)
+    check(drawn.last_strings > 0, "a message on screen")
+    n0 = #taken
+    key(SHOT_KEY, "pressed", SHOT_MODS)
+    check(lib.mock_command(SHOT, 0) == 0, "with a message on screen, the screenshot waits")
+    local strings = 0
+    for i = 1, 6 do
+        frame(1 / 30)
+        if #taken == n0 then strings = strings + drawn.last_strings end
+    end
+    key(SHOT_KEY, "released", SHOT_MODS)
+    lib.mock_command(SHOT, 2)
+    check(#taken == n0 + 1 and taken[#taken].strings == 0 and strings == 0, "then is taken without the message")
+    seconds(0.5)
+    check(drawn.last_strings > 0, "which comes back")
+    command("toggle_afk")
+    seconds(3)
+
+    -- the key doesn't end a cinematic, even one that any input ends
+    command("toggle")
+    CVt.reason = "afk"
+    seconds(2)
+    press()
+    seconds(1)
+    check(CVt.active, "X-Plane's screenshot key doesn't end a cinematic")
+    press(21)
+    seconds(1)
+    check(CVt.active, "nor a joystick button for it")
+    -- holding a shot with the window's button, then a screenshot of it
+    CVt.reason = "manual"
+    command("settings")
+    click("Hold shot##hold")
+    local held = CVt.shot
+    seconds(1)
+    n0 = #taken
+    press()
+    seconds(1)
+    check(#taken == n0 + 1 and taken[#taken].wnd == false, "a held shot, taken without the window")
+    check(CVt.active and CVt.hold and CVt.shot == held and next(windows) and next(windows).visible,
+        "the shot still held, the window back")
+    click("Hold shot##hold")
+    command("settings")
+    CVt.reason = "afk"
+    tap(0x41)
+    seconds(1)
+    check(not CVt.active, "any other key still ends it")
+
+    -- FlyWithLua stops (another script's error): the handler mustn't be left
+    -- for X-Plane to call once FlyWithLua closes Lua on the next reload
+    command("settings")
+    seconds(1)
+    local function stalled(n) for _ = 1, n do T = T + 1 / 30 lib.mock_set_time(T) lib.mock_run_loops() end end
+    -- drawing, but no frame loop (as if a pause stopped it): no waiting either
+    for _ = 1, 20 do
+        T = T + 1 / 30 lib.mock_set_time(T)
+        in_draw = true run(chunks.draw) in_draw = false
+    end
+    check(lib.mock_command(SHOT, 0) == 1 and next(windows).visible, "no frame loop running: a screenshot doesn't wait")
+    lib.mock_command(SHOT, 2)
+    seconds(1)
+    stalled(20)
+    n0 = #taken
+    local passed = lib.mock_command(SHOT, 0) == 1
+    check(passed and next(windows) and next(windows).visible, "stopped, a screenshot doesn't wait for frames that won't come")
+    lib.mock_command(SHOT, 2)
+    stalled(40)
+    check(lib.mock_handlers(SHOT) == 0 and lib.mock_loops_active() == 0,
+        "stopped for a second or so: the handler goes, and the watchdog sleeps")
+    check(lib.mock_loops() == 1, "(still there for when the frames come back)")
+    seconds(1)
+    check(lib.mock_handlers(SHOT) == 1 and lib.mock_loops_active() == 1, "frames back, the handler's back")
+    command("settings")
+    check(next(windows) == nil, "window closed")
+    harness_xp_screenshot = nil
+end end
+
 -- 15. settings window
 command("settings")
 wnd = next(windows)
@@ -1835,6 +2014,10 @@ check(next(windows) == nil, "settings window closed")
 -- 16. exit hook
 run({ commands["FlyWithLua/forza_views/toggle"] })
 seconds(2)
+-- (FlyWithLua runs everyone's on-exit code in one go, an error stopping the rest)
+check(not pcall(assert(loadstring(DO_ON_EXIT_LUA_CODE))), "an earlier script's exit code fails")
+check(lib == nil or (lib.mock_handlers("sim/operation/screenshot") == 0 and lib.mock_loops() == 0),
+    "but the screenshot handler and its watchdog were let go first")
 run(exit_code)
 check(lib == nil or lib.mock_camera_controlled() == 0, "camera released on exit")
 
