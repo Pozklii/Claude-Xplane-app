@@ -789,10 +789,7 @@ def stamp(art, cx, cy, w, ax_v, aspect=None, top=None, bottom=None, sides='LR', 
 
 
 en = E.title_en(FONTS, 600, G.RED)
-# the airline's own Arabic logotype, redrawn over the photo (kit-tools/draw_ar.py)
-# in a box a little larger than the photo's title it was measured from: that
-# spans 2240 of the box's 2280 units across, 8 to 173.7 of its 176 down
-AR_K, AR_TOP, AR_BOT = 2280 / 2240, 8 / 2240, (176 - 173.7) / 2240
+# the Arabic lettering of the airline's logo, cropped to its ink
 ar_ = Image.open(f'{FONTS}/../artwork/ram_title_ar_logotype.png').convert('RGBA')
 
 
@@ -838,7 +835,10 @@ ex, ey = G.TITLE_EN['center']
 stamp(en, ex, ey, G.TITLE_EN['width'], AX_F, top=WL_BOT8 + GAP8, sides='L')
 _c, _w = G.TITLE_AR['center'][0], G.TITLE_AR['width']
 _tw = to_tex(_c + _w / 2, 458.5)[0] - to_tex(_c - _w / 2, 458.5)[0]
-stamp(ar_, _c, 458.5, None, AX_F, bottom=WL_TOP8 - 25 + AR_BOT * _tw, sides='L', tw8=_tw * AR_K)
+# level, in its true proportions on the skin, 54 texels above the windows: read
+# off photo 1 through its camera model (8.6 deg below, set on the window row),
+# where it is 218 texels tall; the logo's own proportions give 211
+stamp(ar_, _c, 458.5, None, AX_F, bottom=WL_TOP8 - 54, sides='L', tw8=_tw, skin=True)
 # right side (eye-level photo of the right side, spans measured against its
 # windows; U in 4K units): English above the windows, a smaller Arabic below
 en_u0, en_u1 = 1457, 2934
@@ -847,8 +847,8 @@ en_h = en_w * en.height / en.width
 put(en, en_u0 + en_u1, WR_CROWN8 + 15 + en_h / 2, en_w, en_h, True)
 ar_u0, ar_u1 = 1457, 2525
 ar_w = (ar_u1 - ar_u0) * 2
-ar_h = ar_w * AR_K * ar_.height / ar_.width
-put(ar_, ar_u0 + ar_u1, WR_BELLY8 - 65 + AR_TOP * ar_w - ar_h / 2, ar_w * AR_K, ar_h, True)
+ar_h = ar_w * ar_.height / ar_.width * skin_ratio(_c, 458.5)
+put(ar_, ar_u0 + ar_u1, WR_BELLY8 - 65 - ar_h / 2, ar_w, ar_h, True)
 
 rx, ry = G.REG['center']
 stamp(reg, rx, ry, G.REG['width'], AX_A, aspect=4.9, skin=True)   # 4.9:1 on the jet
