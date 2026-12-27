@@ -253,7 +253,8 @@ end
 local macro_count = 0
 for name in pairs(macros) do macro_count = macro_count + 1 end
 check(macro_count == 1 and macros["Forza Views"] == "ForzaViews_toggle_settings()", "one menu entry, opening the window")
-check(#chunks.frame == 1 and #chunks.draw == 1 and #chunks.key == 1 and #chunks.click == 1, "callbacks registered")
+check(#chunks.frame == 1 and #chunks.draw == 2 and #chunks.key == 1 and #chunks.click == 1, "callbacks registered")
+for _, l in ipairs(logs) do check(not l:find("copies", 1, true) and not l:find("copy", 1, true), "one copy: no warning about another") end
 for _, l in ipairs(logs) do print("log: " .. l) end
 do
     local f = io.open(SCRIPT_DIRECTORY .. "/forza_views.ini", "r")
@@ -1187,6 +1188,49 @@ if lib then
     local ids = {}
     for i, r in ipairs(seen) do ids[i] = r.id end
     check(reel_ok, "a reel: three quick close-ups cut together, then a hero shot: " .. table.concat(ids, ", "))
+    -- gear close-ups on the ground: from under the belly only where there's
+    -- room (an A320's), never under a small aircraft that sits low (a PA-28's
+    -- size, its belly some 0.4 m up), where a camera kept clear of the ground
+    -- would be in the fuselage, showing the cabin
+    do
+        local size0 = CVt.size
+        local function gear_shots(cg, n)
+            ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = cg, cg, 0, 0, 0, 0, 0, 90, true
+            local belly, inside, frames_n = 0, 0, 0
+            local bx = { Mt.body_to_world(1, 0, 0, ac.psi, ac.the, ac.phi) }
+            local by = { Mt.body_to_world(0, 1, 0, ac.psi, ac.the, ac.phi) }
+            local bz = { Mt.body_to_world(0, 0, 1, ac.psi, ac.the, ac.phi) }
+            for _ = 1, n do
+                local _, _, w = shot("gear", function(sh)
+                    local dx, dy, dz = cam.x - ac.x, cam.y - ac.y, cam.z - ac.z
+                    local x = dx * bx[1] + dy * bx[2] + dz * bx[3]
+                    local y = dx * by[1] + dy * by[2] + dz * by[3]
+                    local z = dx * bz[1] + dy * bz[2] + dz * bz[3]
+                    frames_n = frames_n + 1
+                    -- (the PA-28's fuselage: 0.58 m round, nose to tail)
+                    if z > -2.8 and z < 4.5 and x * x + y * y < 0.58 ^ 2 then inside = inside + 1 end
+                    return { belly = math.abs(sh.mx) < 0.05 * CVt.size and 1 or 0 } -- (under the belly: 0.03 S out)
+                end)
+                belly = belly + (w.belly or 0)
+                ac.y = cg
+            end
+            return belly, inside, frames_n
+        end
+        lib.mock_set_tire(0, 0, -1.0, -1.9)
+        lib.mock_set_tire(1, -1.6, -1.0, 0.1)
+        lib.mock_set_tire(2, 1.6, -1.0, 0.1)
+        CVt.size = 10.7
+        local belly, inside, frames_n = gear_shots(1.0, 30)
+        check(frames_n > 1000 and belly == 0 and inside == 0, string.format(
+            "gear close-ups under a small low aircraft: none from under the belly (%d), none in the fuselage (%d of %d frames)",
+            belly, inside, frames_n))
+        lib.mock_set_tire(0, 0, -3.6, -11.5)
+        lib.mock_set_tire(1, -3.8, -3.6, 1.2)
+        lib.mock_set_tire(2, 3.8, -3.6, 1.2)
+        CVt.size = size0
+        belly = gear_shots(3.6, 30)
+        check(belly > 0, "under an A320, some from under the belly (" .. belly .. " of 30)")
+    end
     command("toggle")
     -- the Showcase slider sets the mix
     local function slide(v)
@@ -1751,6 +1795,43 @@ for i = first_cockpit + 1, #cockpit_shots do
 end
 check(#cockpit_shots - first_cockpit > 20 and in_cabin == 0,
     string.format("cockpit shots all from the pilots' seats (%d shots, %d in the cabin)", #cockpit_shots - first_cockpit, in_cabin))
+-- ... wherever the head was when it started: back in the cabin (a cabin view,
+-- a walk round), the cockpit shots are still from the pilot's seat; in the
+-- other seat, from there
+do
+    local function near(a, b) return math.abs(a - b) < 1e-4 end
+    local function start_with_head(x, y, z)
+        set_f("sim/graphics/view/pilots_head_x", x)
+        set_f("sim/graphics/view/pilots_head_y", y)
+        set_f("sim/graphics/view/pilots_head_z", z)
+        CVt.eye = nil
+        command("toggle")
+        local worst = 0
+        for _ = 1, 30 * 40 do
+            frame(1 / 30)
+            if get_i("sim/graphics/view/view_type") == 1026 then
+                worst = math.max(worst, get_f("sim/graphics/view/pilots_head_z") - (-16.5))
+            end
+        end
+        local e = CVt.eye
+        command("toggle")
+        seconds(2)
+        return e, worst
+    end
+    for _, at in ipairs({ { "back in the cabin", -0.55, 2.0, -9.0 }, { "far back in the cabin", 0.4, 1.8, 4.0 },
+        { "up in the crew rest", 0, 3.4, -14.2 }, { "out by the wing", 12, 0, 0 } }) do
+        local e, worst = start_with_head(at[2], at[3], at[4])
+        check(e and near(e.x, -0.55) and near(e.y, 2.3) and near(e.z, -16.5) and worst < 0.4,
+            string.format("head %s when it starts: cockpit shots from the pilot's seat (%s, %.2f m aft at most)", at[1],
+                e and string.format("%.2f %.2f %.2f", e.x, e.y, e.z) or "none", worst))
+        check(math.abs(get_f("sim/graphics/view/pilots_head_z") - at[4]) < 1e-4, "and the head goes back there after")
+    end
+    local e = start_with_head(0.55, 2.3, -16.4)
+    check(e and near(e.x, 0.55) and e.seat == 1 and near(e.z, -16.4), "head in the other seat: cockpit shots from there")
+    e = start_with_head(-0.5, 2.25, -16.3)
+    check(e and near(e.x, -0.55) and near(e.z, -16.5), "head a little off the eye point: from the eye point")
+    start_with_head(-0.55, 2.3, -16.5)
+end
 set_mode("mixed")
 
 -- 14d. auto-start waits until it's safe: the autopilot flying, or parked
@@ -1996,6 +2077,47 @@ do
     in_draw = false
     check(drawn.strings[#drawn.strings] and drawn.strings[#drawn.strings]:find("cinematic_view.lua", 1, true), "on screen too")
     CinematicView_tick = nil
+end
+
+-- 18. two copies of the script loaded (FlyWithLua loads every .lua in Scripts):
+-- the one loaded last takes over, and whichever can says so, in its first frames
+do
+    local V = assert(io.open(script)):read("*a"):match('local VERSION = "([^"]+)"')
+    local function load_copy(what)
+        local ok3, err3 = pcall(dofile, script)
+        check(ok3, what .. ": loads: " .. tostring(err3))
+        return #logs
+    end
+    local function says(what, l0, pattern)
+        local n0 = #drawn.strings
+        in_draw = true
+        for _ = 1, 12 do run({ "ForzaViews_copy_check()" }) end
+        in_draw = false
+        local s, n = drawn.strings[#drawn.strings], 0
+        for i = l0 + 1, #logs do if logs[i]:find(pattern or "cop", 1, true) then n = n + 1 end end
+        if pattern then
+            check(#drawn.strings == n0 + 12 and s and s:find(pattern, 1, true), what .. ": on screen: " .. tostring(s))
+            check(n == 1, what .. ": once in Log.txt (" .. n .. ")")
+        else
+            check(#drawn.strings == n0 and n == 0, what .. ": nothing said (" .. n .. " in Log.txt)")
+        end
+    end
+    -- just the one
+    ForzaViews_tick, ForzaViews_version = nil, nil
+    says("one copy", load_copy("one copy"))
+    -- an older copy, without the check, loaded after this one: its functions replace ours
+    ForzaViews_tick, ForzaViews_version = nil, nil
+    local l0 = load_copy("an older copy after")
+    ForzaViews_tick = function() end
+    says("an older copy after", l0, "an older copy is loaded too, and running instead of " .. V)
+    -- this version loaded after an older one
+    ForzaViews_tick, ForzaViews_version = function() end, nil
+    says("after an older copy", load_copy("after an older copy"),
+        "two copies are loaded (an older version and " .. V .. ", which is running)")
+    -- and after a copy of itself
+    says("after a copy of itself", load_copy("after a copy of itself"),
+        "two copies are loaded (" .. V .. " and " .. V .. ", which is running)")
+    run(exit_code)
 end
 
 if mode == "ffi" then

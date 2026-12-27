@@ -48,7 +48,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.8"
+local VERSION = "3.9"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -65,6 +65,14 @@ if ForzaViews_old_version_warning == nil and CinematicView_tick ~= nil then
     if do_every_draw then do_every_draw("ForzaViews_old_version_warning()") end
     do return end
 end
+
+-- Another copy of this script loaded too (FlyWithLua loads every .lua file
+-- in Scripts: an update saved beside the old file as "forza_views (1).lua",
+-- say). The copy loaded last takes over, so the old one can be running
+-- without it showing. Each copy notes whether one was here first, and a
+-- check below says so, in Log.txt and on screen for a while.
+local EARLIER_COPY = ForzaViews_tick ~= nil and (ForzaViews_version or "an older version") or nil
+ForzaViews_version = VERSION
 
 ------------------------------------------------------------------------------
 -- Settings
@@ -519,16 +527,20 @@ local function current_size()
     return aircraft_size()
 end
 
--- The cockpit eye point. X-Plane's default eye point if it agrees with where
--- the head is (or the head reads zero), otherwise wherever the head is now.
+-- The cockpit eye point. X-Plane's default eye point, unless the head is
+-- somewhere else in the cockpit (in the other seat, say): then there. A head
+-- anywhere else (back in the cabin, from a cabin view or a walk round) is
+-- ignored, so cockpit shots never start from it. Where X-Plane gives no
+-- plausible eye point, wherever the head is.
 local function find_eye()
     local head = CV.saved_head or read_head()
     local ex, ey, ez = gf(R.eye_x), gf(R.eye_y), gf(R.eye_z)
     local eye_ok = (ex ~= 0 or ey ~= 0 or ez ~= 0) and abs(ex) < 3 and abs(ey) < 15 and abs(ez) < 40
     local head_ok = (head.x ~= 0 or head.y ~= 0 or head.z ~= 0)
     local d = sqrt((head.x - ex) ^ 2 + (head.y - ey) ^ 2 + (head.z - ez) ^ 2)
+    local in_cockpit = abs(head.z - ez) < 0.8 and abs(head.y - ey) < 0.6 and abs(head.x) < abs(ex) + 0.8
     local x, y, z = head.x, head.y, head.z
-    if eye_ok and (d < 1.0 or not head_ok) then x, y, z = ex, ey, ez end
+    if eye_ok and (d < 1.0 or not head_ok or not in_cockpit) then x, y, z = ex, ey, ez end
     local seat = 0
     if x < -0.12 then seat = -1 elseif x > 0.12 then seat = 1 end
     return { x = x, y = y, z = z, seat = seat }
@@ -1186,7 +1198,9 @@ local function close_update(s, c, t, out)
 end
 
 -- By a main gear leg: under the wing behind it, looking forward at the leg
--- and its well, or under the belly ahead of it, looking back.
+-- and its well, or under the belly ahead of it, looking back (not on the
+-- ground under an aircraft that sits low: the camera, kept clear of the
+-- ground, would be in the fuselage).
 local GEAR = {
     id = "gear", kind = "outside", close = true,
     init = function(s, c)
@@ -1194,7 +1208,10 @@ local GEAR = {
         local gx, gy, gz, nose = main_gear(S, M.sign())
         local sx = gx >= 0 and 1 or -1
         local ty = gy * 0.55 -- halfway up the leg
-        if math.random() < 0.65 then
+        -- (on the ground the camera is 0.8 m up, gy + 0.8 from the centre;
+        -- the belly is about 0.055 S below the centre, at the widest)
+        local low = c.agl < -gy + 2 and gy + 0.8 > -0.055 * S - 0.4
+        if low or math.random() < 0.65 then
             local k = math.max(1, 4 / (0.24 * S)) -- (no closer than 4 m)
             close_init(s, gx + sx * 0.1 * S * k, gy + 0.02 * S, gz + 0.22 * S * k, gx, ty, gz)
         else
@@ -3567,6 +3584,33 @@ end
 
 -- one menu entry: the window has everything else
 add_macro("Forza Views", "ForzaViews_toggle_settings()")
+
+-- Two copies loaded (see EARLIER_COPY): this one says so if it came second,
+-- or if one without this check (older) came after it and took over. (All
+-- scripts load before the first frame, so after a few with nothing to say,
+-- it stops looking.)
+do
+    local mine, frames, text = ForzaViews_tick, 0, nil
+    function ForzaViews_copy_check()
+        frames = frames + 1
+        if not text then
+            if frames > 10 then return end
+            if EARLIER_COPY then
+                text = string.format("Forza Views: two copies are loaded (%s and %s, which is running): keep just one in "
+                    .. "FlyWithLua's Scripts folder, then reload the scripts", EARLIER_COPY, VERSION)
+            elseif ForzaViews_tick ~= mine then
+                text = string.format("Forza Views: an older copy is loaded too, and running instead of %s: remove it from "
+                    .. "FlyWithLua's Scripts folder, then reload the scripts", VERSION)
+            else
+                return
+            end
+            if logMsg then logMsg(text) end
+            frames = 1
+        end
+        if frames < 60 * 30 and draw_string then draw_string(40, (SCREEN_HEIGHT or 1080) - 60, text, 1, 0.75, 0.3) end
+    end
+end
+do_every_draw("ForzaViews_copy_check()")
 
 log(string.format("version %s loaded (%s)", VERSION,
     XP.camera_ok and "custom outside cameras" or "X-Plane's built-in outside views"))
