@@ -234,7 +234,8 @@ push_aircraft()
 -- settings from when the script was called cinematic_view.lua
 do
     local f = assert(io.open(SCRIPT_DIRECTORY .. "/cinematic_view.ini", "w"))
-    f:write("# Cinematic View settings (written by cinematic_view.lua)\njoystick_deadband = 0.031\nsize:Other.acf = 50.0\n")
+    f:write("# Cinematic View settings (written by cinematic_view.lua)\njoystick_deadband = 0.031\nsize:Other.acf = 50.0\n"
+        .. "window_seat = true\nseat:Test A320.acf = 0.30 2.0\n") -- (from when there were window seat shots)
     f:close()
 end
 
@@ -260,6 +261,7 @@ do
     if f then f:close() end
     check(new:find("joystick_deadband = 0.031", 1, true) and new:find("size:Other.acf = 50.0", 1, true),
         "settings from cinematic_view.ini carried over to forza_views.ini:\n" .. new)
+    check(not new:find("window_seat", 1, true) and not new:find("seat:", 1, true), "the old window seat settings dropped")
     check(io.open(SCRIPT_DIRECTORY .. "/cinematic_view.ini", "r") ~= nil, "and the old file left alone")
 end
 
@@ -889,7 +891,7 @@ if lib then
     end
     command("toggle")
     local golden = { shots = 0, into = 0, lit = 0, into_frames = 0, sun_seen = 0, lit_frames = 0, lit_ok = 0 }
-    for _ = 1, 30 * 800 do
+    for _ = 1, 30 * 1600 do -- (long enough for some 50 shots: with fewer, chance alone can miss the share)
         frame(1 / 30)
         local sh = CVt.shot
         if sh and (sh.def.id == "orbiting" or sh.def.id == "hero") and sh.inited and not sh.golden then
@@ -1564,13 +1566,13 @@ widgets = {}
 build()
 local labels = table.concat(widgets, "|")
 check(labels:find("Running", 1, true) == nil or not labels:find("Running %(.-%):"), "no shot names in the status line")
-for _, l in ipairs({ "Cycle shot types", "Zoom in", "Zoom out", "never starts", "while the sim is paused" }) do
+for _, l in ipairs({ "Cycle shot types", "Zoom in", "Zoom out", "never starts", "while the sim is paused",
+    "Window seat", "WINDOW SEAT", "Preview##seat", "Further back", "Nearer window" }) do
     check(not labels:find(l, 1, true), "window no longer has " .. l)
 end
 for _, l in ipairs({ "Start / stop", "Next shot", "Hold shot", "Auto-start on/off", "This window",
-    "Camera speed", "Panning speed", "Letterbox bars", "Fades", "Window seat shots", "Cockpit shots in cloud",
-    "Glide between some shots", "Only when the autopilot's on, or parked", "Preview##seat", "Further back", "Nearer window",
-    "Wide-angle close-ups" }) do
+    "Camera speed", "Panning speed", "Letterbox bars", "Fades", "Cockpit shots in cloud",
+    "Glide between some shots", "Only when the autopilot's on, or parked", "Wide-angle close-ups" }) do
     check(labels:find(l, 1, true), "window shows " .. l)
 end
 check(not labels:find("Caption"), "no captions option")
@@ -1732,65 +1734,23 @@ check(math.abs(CVt.size - auto_size) < 1e-6, "Auto goes back to the worked-out s
 seconds(2)
 check(not ini_text():find("size:Test A320.acf", 1, true), "and forgets the setting")
 
--- 14c. window seat shots: from a passenger window, looking out at the wing
+-- 14c. cockpit shots stay in the cockpit: none from the cabin (no window seats)
 set_mode("cockpit")
 local first_cockpit = #cockpit_shots
 command("toggle")
 seconds(600)
 check(CVt.active, "the cockpit run kept going")
 command("toggle")
-local window_shots, window_bad = 0, 0
+local in_cabin = 0
 for i = first_cockpit + 1, #cockpit_shots do
     local sh = cockpit_shots[i]
-    if sh.window then
-        window_shots = window_shots + 1
-        local e = CVt.eye
-        local x, z = e.x + sh.dx, e.z + sh.dz
-        -- all through the shot, the head looks within 10 degrees of straight out,
-        -- a little down, out of the window on its own side
-        local from, to = sh.psi0 * (x > 0 and 1 or -1), (sh.psi0 + sh.dpsi) * (x > 0 and 1 or -1)
-        if z <= 0 or math.abs(x) < 0.25 or math.min(from, to) < 80 or math.max(from, to) > 100
-            or sh.the < -6 or sh.the > -2 then
-            window_bad = window_bad + 1
-        end
+    -- (the pilot's head, back over the shoulder at most, or the other pilot's seat)
+    if sh.window or sh.dz > 0.4 or sh.dz < -0.1 or math.abs(sh.dx) > 2 * math.abs(CVt.eye.x) + 0.21 then
+        in_cabin = in_cabin + 1
     end
 end
-check(window_shots >= 1 and window_shots <= 0.4 * (#cockpit_shots - first_cockpit) and window_bad == 0,
-    string.format("window seat shots: behind the wing's leading edge, looking straight out of the window (%d of %d cockpit shots, %d off)",
-        window_shots, #cockpit_shots - first_cockpit, window_bad))
--- moving the window seat for this aircraft, in a held window seat shot
-click("Preview##seat")
-seconds(1)
-check(CVt.active and CVt.hold and CVt.shot and CVt.shot.window, "Preview holds a window seat shot")
-local hx0, hz0 = get_f("sim/graphics/view/pilots_head_x"), get_f("sim/graphics/view/pilots_head_z")
-imgui_clicks["##seat_back"] = 2 build() imgui_clicks = {}
-imgui_clicks["##seat_near"] = 0.3 build() imgui_clicks = {}
-seconds(0.5)
-local hx1, hz1 = get_f("sim/graphics/view/pilots_head_x"), get_f("sim/graphics/view/pilots_head_z")
-check(math.abs(hz1 - hz0 - 2) < 1e-3 and math.abs(math.abs(hx1) - math.abs(hx0) - 0.3) < 1e-3,
-    string.format("the seat moves back and nearer the window while it shows (%.2f, %.2f)", hz1 - hz0, math.abs(hx1) - math.abs(hx0)))
-seconds(2)
-check(ini_text():find("seat:Test A320.acf = 0.30 2.0", 1, true), "and it's kept for this aircraft:\n" .. ini_text())
-seconds(30)
-check(CVt.shot and CVt.shot.window, "held until it's let go")
-click("Reset##seat")
-seconds(0.5)
-check(math.abs(get_f("sim/graphics/view/pilots_head_z") - hz0) < 1e-3 and math.abs(get_f("sim/graphics/view/pilots_head_x") - hx0) < 1e-3,
-    "Reset puts the seat back")
-seconds(2)
-check(not ini_text():find("seat:Test A320.acf", 1, true), "and forgets it")
-command("toggle")
-click("Window seat shots")
-first_cockpit = #cockpit_shots
-command("toggle")
-seconds(200)
-command("toggle")
-local windows_after = 0
-for i = first_cockpit + 1, #cockpit_shots do if cockpit_shots[i].window then windows_after = windows_after + 1 end end
-check(#cockpit_shots - first_cockpit > 5 and windows_after == 0, "none once they're turned off")
-seconds(2)
-check(ini_text():find("window_seat = false", 1, true), "and that's saved")
-click("Window seat shots")
+check(#cockpit_shots - first_cockpit > 20 and in_cabin == 0,
+    string.format("cockpit shots all from the pilots' seats (%d shots, %d in the cabin)", #cockpit_shots - first_cockpit, in_cabin))
 set_mode("mixed")
 
 -- 14d. auto-start waits until it's safe: the autopilot flying, or parked

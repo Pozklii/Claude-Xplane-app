@@ -48,7 +48,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.7"
+local VERSION = "3.8"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -84,7 +84,6 @@ local DEFAULTS = {
     letterbox = true,             -- cinema bars top and bottom
     fades = true,                 -- dip to black between some shots
     glide = true,                 -- now and then fly from one outside shot to the next
-    window_seat = true,           -- cockpit shots include a passenger's window seat
     wide_angle = true,            -- some hero shots and close-ups on a wide-angle lens
     cloud_cockpit = true,         -- in thick cloud, cockpit shots until out of it
     manual_exit_on_input = false, -- any input also ends a cinematic you started yourself
@@ -108,10 +107,6 @@ for k, v in pairs(DEFAULTS) do settings[k] = v end
 -- Aircraft sizes set by hand, by aircraft file, saved in the ini as
 -- "size:<file> = <metres>".
 local aircraft_sizes = {}
-
--- Window seats moved by hand, by aircraft file (metres nearer the window and
--- further back), saved in the ini as "seat:<file> = <nearer> <back>".
-local seat_adjust = {}
 
 local function settings_path(name)
     local dir = SCRIPT_DIRECTORY or ""
@@ -149,11 +144,6 @@ local function load_settings()
     for line in f:lines() do
         local plane, metres = line:match("^size:(.-)%s*=%s*([%d%.]+)%s*$")
         if plane and tonumber(metres) then aircraft_sizes[plane] = tonumber(metres) end
-        local seat, near, back = line:match("^seat:(.-)%s*=%s*([%-%d%.]+)%s+([%-%d%.]+)%s*$")
-        if seat and tonumber(near) and tonumber(back) then
-            seat_adjust[seat] = { near = math.max(-0.8, math.min(0.8, tonumber(near))),
-                back = math.max(-8, math.min(8, tonumber(back))) }
-        end
         local key, value = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
         local default = key and DEFAULTS[key]
         if default ~= nil then
@@ -184,13 +174,6 @@ local function save_settings()
     table.sort(planes)
     for _, plane in ipairs(planes) do
         f:write("size:", plane, " = ", string.format("%.1f", aircraft_sizes[plane]), "\n")
-    end
-    local seats = {}
-    for plane in pairs(seat_adjust) do seats[#seats + 1] = plane end
-    table.sort(seats)
-    for _, plane in ipairs(seats) do
-        local a = seat_adjust[plane]
-        f:write("seat:", plane, " = ", string.format("%.2f %.1f", a.near, a.back), "\n")
     end
     f:close()
 end
@@ -468,7 +451,6 @@ local CV = {
     prefer_close = false,   -- terrain hid the last outside shot: a close one next
     glide = nil,            -- a glide from the last shot's camera to this one's: { from, t0, dur }
     last_cam = nil,         -- where the outside camera last was, to glide from
-    force_window = false,   -- the next cockpit shot is a window seat (Preview)
     reel = nil,             -- the rest of a showcase reel: { { def, dur }, ... }
     accel = 0,              -- how fast it's speeding up along the ground (m/s/s)
     gs_prev = nil,
@@ -529,10 +511,6 @@ local function aircraft_key()
         or (type(PLANE_ICAO) == "string" and PLANE_ICAO ~= "" and PLANE_ICAO) or "aircraft"
     return (key:gsub("[\r\n=]", ""))
 end
-
--- How far the window seat is moved for this aircraft (zero if it isn't).
-local NO_SEAT_ADJUST = { near = 0, back = 0 }
-local function seat_for_aircraft() return seat_adjust[aircraft_key()] or NO_SEAT_ADJUST end
 
 -- The size shots are framed and kept clear by: set for this aircraft, or worked out.
 local function current_size()
@@ -1625,22 +1603,7 @@ local COCKPIT = {
         local side = e.seat ~= 0 and e.seat or M.sign() -- the pilot's side: -1 left
         s.dx, s.dy, s.dz = 0, 0, 0
         local r = math.random()
-        if CV.force_window or (settings.window_seat and math.random() < 0.18) then
-            CV.force_window = false
-            -- a passenger's window seat a little behind the wing's leading
-            -- edge, looking straight out of the window at the wing, barely
-            -- turning, so the view stays outside rather than in the cabin.
-            -- The seat is where the cabin wall would be for an aircraft this
-            -- size, far enough in that a window is always in view (not every
-            -- aircraft models a cabin)
-            local S = CV.size
-            local out = M.sign()
-            s.dx = out * math.max(0.042 * S - 0.2, 0.25) - e.x
-            s.dy = -0.1
-            s.dz = 0.06 * S - e.z
-            s.psi0, s.the = out * M.rand(84, 96), M.rand(-6, -2)
-            s.window, s.out = true, out
-        elseif r < 0.3 then
+        if r < 0.3 then
             -- forward through the windscreen
             s.psi0, s.the = M.rand(-15, 15), M.rand(-8, -2)
         elseif r < 0.5 then
@@ -1661,17 +1624,12 @@ local COCKPIT = {
         else
             s.psi0, s.the = -side * M.rand(20, 45), M.rand(-10, -4)
         end
-        local B = math.min(MOTION_RATE * s.pan * s.duration * 1.5, s.window and 6 or 40)
+        local B = math.min(MOTION_RATE * s.pan * s.duration * 1.5, 40)
         s.dpsi = M.sign() * B
         s.psi0 = s.psi0 - s.dpsi / 2
     end,
     update = function(s, e, t)
-        local dx, dz = s.dx, s.dz
-        if s.window then -- (moved by hand for this aircraft, live)
-            local adj = seat_for_aircraft()
-            dx, dz = dx + s.out * adj.near, dz + adj.back
-        end
-        return dx, s.dy, dz, s.psi0 + s.dpsi * M.ease(t / s.duration), s.the, 0
+        return s.dx, s.dy, s.dz, s.psi0 + s.dpsi * M.ease(t / s.duration), s.the, 0
     end,
 }
 
@@ -3373,15 +3331,6 @@ local function tab_camera()
     end
 end
 
--- Jump to a window seat shot and hold it, starting the cinematic if need be.
-local function preview_window_seat()
-    if not CV.active then start("manual") end
-    if not CV.active then return end
-    CV.force_window = true
-    cut_to(COCKPIT)
-    CV.hold = true
-end
-
 local function tab_shots()
     imgui.BeginDisabled(settings.mode ~= "mixed")
     local changed, v = slider_row("In the cockpit", "cockpit_share", settings.cockpit_share, 0, 100, "%d%%", true)
@@ -3416,27 +3365,6 @@ local function tab_shots()
     checkbox("Cockpit shots in cloud", "cloud_cockpit")
     muted_text("Inside thick cloud there's nothing to see outside but grey, so shots stay in the cockpit until you're out "
         .. "of it, even showing outside shots only.", true)
-
-    section("WINDOW SEAT")
-    checkbox("Window seat shots", "window_seat")
-    muted_text("From a passenger window, looking out at the wing. Turn them off for aircraft without a cabin.", true)
-    local adj = seat_for_aircraft()
-    local moved, back = slider_row("Further back", "seat_back", adj.back, -8, 8, "%+.1f m")
-    local moved2, near = slider_row("Nearer window", "seat_near", adj.near, -0.8, 0.8, "%+.2f m")
-    if moved or moved2 then
-        seat_adjust[aircraft_key()] = { near = moved2 and near or adj.near, back = moved and back or adj.back }
-        mark_dirty()
-    end
-    if imgui.Button("Preview##seat", 100, 0) then preview_window_seat() end
-    imgui.SameLine()
-    imgui.BeginDisabled(seat_adjust[aircraft_key()] == nil)
-    if imgui.Button("Reset##seat", 100, 0) then
-        seat_adjust[aircraft_key()] = nil
-        mark_dirty()
-    end
-    imgui.EndDisabled()
-    muted_text("The script can't see where an aircraft's windows are, so line the seat up here; it's kept for this "
-        .. "aircraft. Preview holds a window seat shot while you move it (Hold shot lets it go).", true)
 end
 
 local function tab_auto()
