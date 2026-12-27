@@ -67,7 +67,8 @@ spaces of 0.075 em and the M's middle point carried down to the baseline, as
 measured on the photo. The photo thins red strokes by 0.15-0.2 px a side,
 which was found by comparing the Arabic title with the airline's published
 logotype; without allowing for that the title measures as the 600 weight.
-v48 is the published v47, and v49 the published v48, with only the changed
+Its capitals are 190 texels tall (8K), as read off the photo through its camera
+model (184-194). v48 to v50 are each the version before with only the changed
 title's texels replaced.
 
 The fuselage is mapped from the photo using the cabin windows as anchors: both

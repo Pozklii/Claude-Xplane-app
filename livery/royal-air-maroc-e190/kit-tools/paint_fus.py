@@ -831,8 +831,13 @@ GAP8 = 30
 WL_TOP8, WL_BOT8 = (378 - 36) * 2, (378 + 36) * 2
 WR_CROWN8, WR_BELLY8 = (1616 + 36) * 2, (1616 - 36) * 2
 # left side (photo 1): Arabic above the windows, English below
+# The capitals are 190 texels tall on the jet: 184-194 read off photo 1 through
+# its camera model, set on the window row. Drawn square in texels they came out
+# at 222; the texture's ratio on the skin explains about half of that.
+EN_K = 190 / 222
+en_aspect = en.width / en.height / EN_K
 ex, ey = G.TITLE_EN['center']
-stamp(en, ex, ey, G.TITLE_EN['width'], AX_F, top=WL_BOT8 + GAP8, sides='L')
+stamp(en, ex, ey, G.TITLE_EN['width'], AX_F, aspect=en_aspect, top=WL_BOT8 + GAP8, sides='L')
 _c, _w = G.TITLE_AR['center'][0], G.TITLE_AR['width']
 _tw = to_tex(_c + _w / 2, 458.5)[0] - to_tex(_c - _w / 2, 458.5)[0]
 # level, in its true proportions on the skin, 54 texels above the windows: read
@@ -843,7 +848,7 @@ stamp(ar_, _c, 458.5, None, AX_F, bottom=WL_TOP8 - 54, sides='L', tw8=_tw, skin=
 # windows; U in 4K units): English above the windows, a smaller Arabic below
 en_u0, en_u1 = 1457, 2934
 en_w = (en_u1 - en_u0) * 2
-en_h = en_w * en.height / en.width
+en_h = en_w / en_aspect
 put(en, en_u0 + en_u1, WR_CROWN8 + 15 + en_h / 2, en_w, en_h, True)
 ar_u0, ar_u1 = 1457, 2525
 ar_w = (ar_u1 - ar_u0) * 2
