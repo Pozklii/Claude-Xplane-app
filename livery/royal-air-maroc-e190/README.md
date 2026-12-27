@@ -58,6 +58,13 @@ the texels where the paint changed, before the border step.
 The Arabic title (`artwork/ram_title_ar_logotype.png`) is drawn by
 `draw_ar.py`, as pen strokes laid over the lettering in the photo.
 
+The English title (`title_en` in `tools/elements.py`) is Outfit 700 with word
+spaces of 0.075 em and the M's middle point carried down to the baseline, as
+measured on the photo. The photo thins red strokes by 0.15-0.2 px a side,
+which was found by comparing the Arabic title with the airline's published
+logotype; without allowing for that the title measures as the 600 weight.
+v48 is the published v47 with only the title's texels replaced.
+
 The fuselage is mapped from the photo using the cabin windows as anchors: both
 sections share one smooth station curve through them, meeting at the same
 station where the sections join. On

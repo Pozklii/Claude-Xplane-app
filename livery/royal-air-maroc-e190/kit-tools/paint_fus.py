@@ -788,7 +788,7 @@ def stamp(art, cx, cy, w, ax_v, aspect=None, top=None, bottom=None, sides='LR', 
     return tw, th_
 
 
-en = E.words_layer(['Royal', 'Air', 'Maroc'], f'{FONTS}/outfit-latin-600-normal.woff', 600, G.RED)
+en = E.title_en(FONTS, 600, G.RED)
 # the airline's own Arabic logotype, redrawn over the photo (kit-tools/draw_ar.py)
 # in a box a little larger than the photo's title it was measured from: that
 # spans 2240 of the box's 2280 units across, 8 to 173.7 of its 176 down

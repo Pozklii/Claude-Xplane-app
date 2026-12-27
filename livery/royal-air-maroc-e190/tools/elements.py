@@ -216,10 +216,40 @@ def words_layer(words, font_path, px, fill, gap=0.16):
     return img
 
 
+# The jet's English title, measured on the photo against this face. The photo
+# thins red strokes by 0.15-0.2 px a side (seen on the Arabic title, whose
+# official weight is known); allowing for that the title is the 700 weight, its
+# word spaces average 0.075 em, and the M's middle point comes down to the
+# baseline, where the font's own stops at 0.15 em. The M below is the font's
+# with the diagonals carried on down at the same thickness (font units).
+TITLE_FONT, TITLE_GAP = "outfit-latin-700-normal.woff", 0.075
+TITLE_M = [(68, 0), (68, 706), (180, 706), (429, 195), (678, 706), (791, 706), (791, 0),
+           (634, 0), (634, 314), (481, 0), (377, 0), (224, 314), (224, 0)]
+
+
+def title_en(fonts, px, fill):
+    """The English title as on the jet."""
+    path = f"{fonts}/{TITLE_FONT}"
+    img = words_layer(["Royal", "Air", "Maroc"], path, px, fill, gap=TITLE_GAP)
+    font = ImageFont.truetype(path, px)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    base = font.getmetrics()[0] - min(probe.textbbox((0, 0), w, font=font)[1]
+                                      for w in ("Royal", "Air", "Maroc"))
+    x0 = img.width - text_layer("Maroc", path, px, fill, pad=0).width
+    # the letter's own cell, from the word's start to midway between M and a
+    cell = Image.new("L", (int(px * 0.83) * 4, img.height * 4), 0)
+    ImageDraw.Draw(cell).polygon([(x * px / 250, (base - y * px / 1000) * 4) for x, y in TITLE_M],
+                                 fill=255)
+    cell = cell.resize((cell.width // 4, img.height), Image.LANCZOS)
+    m = Image.new("RGBA", cell.size, tuple(fill) + (0,))
+    m.putalpha(cell)
+    img.paste(m, (x0, 0))
+    return img
+
+
 def build(out, fonts):
     tail_logo().save(f"{out}/ram_tail_logo_4k.png")
-    words_layer(["Royal", "Air", "Maroc"], f"{fonts}/outfit-latin-600-normal.woff", 600,
-                RED).save(f"{out}/ram_title_en.png")
+    title_en(fonts, 600, RED).save(f"{out}/ram_title_en.png")
     text_layer("الخطوط الملكية المغربية", f"{fonts}/aref-ruqaa-arabic-700-normal.woff",
                600, RED, direction="rtl", pad=0).save(f"{out}/ram_title_ar.png")
     text_layer("CN-RGO", f"{fonts}/outfit-latin-600-normal.woff", 300, REG_RED,
