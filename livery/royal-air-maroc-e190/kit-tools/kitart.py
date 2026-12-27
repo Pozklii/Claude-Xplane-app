@@ -5,6 +5,8 @@ usage: kitart.py <fuselage psd> <out dir>
   embraer_190.png  the left-side "EMBRAER 190" title as an alpha mask
                    (X-Crafts' artwork of Embraer's italic lettering)
   oneworld.png     the oneworld emblem, 1024 px
+  rear_doors.png   the outlines of the two rear doors (the kit's own shapes,
+                   the grey band just inside each door's edge), 4096 px mask
 """
 import os, sys
 import numpy as np
@@ -55,3 +57,13 @@ print('embraer_190', crop.shape[::-1], 'kit position U %d-%d V %d-%d' % (
 ow = find(psd, '1024px-Oneworld_logo.svg', 'TEXT AND DECALS')
 open(f'{out}/oneworld.png', 'wb').write(ow.smart_object.data)
 print('oneworld', Image.open(f'{out}/oneworld.png').size)
+
+doors = np.zeros((psd.height, psd.width), np.uint8)
+for group in ('BACK MAIN', 'BACK SERVICE'):
+    lay = next(l for l in psd.descendants() if l.parent.name == group and l.kind == 'shape'
+               and l.parent.parent.parent.name == 'DOOR OUTLINES INSIDE')
+    show(lay)
+    x0, y0, x1, y1 = lay.bbox
+    doors[y0:y1, x0:x1] = np.asarray(lay.composite(force=True).convert('RGBA'))[..., 3]
+    print('rear door outline', group, lay.bbox)
+Image.fromarray(doors).save(f'{out}/rear_doors.png')

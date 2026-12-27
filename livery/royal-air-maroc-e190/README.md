@@ -22,7 +22,7 @@ python3 tools/profile.py artwork artwork/ram_e190_profile_8k.png
 ### Building the X-Plane textures (`kit-tools/`)
 
 Run from a working folder next to the extracted kit PSDs (needs
-`psd-tools[composite]`, SciPy):
+`psd-tools[composite]`, SciPy, `opencv-python-headless`):
 
 ```sh
 python3 kit-tools/extract.py "E-JETS_PAINTKIT_FUSELAGE 25-02-05.psd" "E-JETS_PAINTKIT_TAIL 22-08-28.psd" "E-JETS_PAINTKIT_BELLY_E19X 22-08-28.psd"
@@ -32,9 +32,12 @@ python3 kit-tools/base_generic.py "E-JETS_PAINTKIT_BELLY_E19X 22-08-28.psd" laye
 python3 kit-tools/kitart.py "E-JETS_PAINTKIT_FUSELAGE 25-02-05.psd" kitart
 python3 kit-tools/paint_fus.py tools fonts layers
 python3 kit-tools/paint_tail.py tools layers
-python3 kit-tools/combine.py layers/fus_base_e190.png layers/fus_paint8.png fuselage.png
-python3 kit-tools/combine.py layers/tail_base.png layers/tail_paint8.png TAIL.png
-python3 kit-tools/paint_belly.py tools layers/belly_base.png belly.png
+python3 kit-tools/combine.py layers/fus_base_e190.png layers/fus_paint8.png fus.png layers/fus_white8.png
+python3 kit-tools/combine.py layers/tail_base.png layers/tail_paint8.png tail.png
+python3 kit-tools/paint_belly.py tools layers/belly_base.png bel.png
+python3 kit-tools/pad_gutter.py fus.png layers/fus_base_e190.png fuselage.png layers/fus__WIREFRAME_E190.png
+python3 kit-tools/pad_gutter.py tail.png layers/tail_base.png TAIL.png layers/tail__WIREFRAME_1.png layers/tail__WIREFRAME_2.png
+python3 kit-tools/pad_gutter.py bel.png layers/belly_base.png belly.png layers/belly__WIREFRAME.png
 python3 kit-tools/paint_registration.py "E-JETS_PAINTKIT_REGISTRATION 23-11-02.psd" fonts REGISTRATION.png
 ```
 
@@ -42,6 +45,18 @@ python3 kit-tools/paint_registration.py "E-JETS_PAINTKIT_REGISTRATION 23-11-02.p
 wing) goes in `objects/E190/`, with a copy in `objects/`. In the livery folder
 the fuselage and belly go in `objects/E190/`, while `TAIL.png` goes
 in `objects/` itself: the E-Jets share one tail texture across variants.
+
+The last step, `pad_gutter.py`, gives every part a wide solid border in its own
+colour, so the see-through gutter doesn't show as dashed lines along part edges
+from a distance.
+
+psd-tools versions draw the shadow round the overwing exits differently, so a
+fresh kit base can differ there from the published textures by up to about 80
+levels. v47 was therefore made from the published v46 textures, changing only
+the texels where the paint changed, before the border step.
+
+The Arabic title (`artwork/ram_title_ar_logotype.png`) is drawn by
+`draw_ar.py`, as pen strokes laid over the lettering in the photo.
 
 The fuselage is mapped from the photo using the cabin windows as anchors: both
 sections share one smooth station curve through them, meeting at the same

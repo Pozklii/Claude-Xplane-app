@@ -687,7 +687,10 @@ VASE_REL = [  # (station, deg from the root line; + is below it)
     (1750, 21.4), (1740, 24.7), (1730, 28.5), (1720, 33.0), (1710, 37.6),
     (1700, 41.5), (1690, 43.0), (1681, 42.5), (1677.6, 41.0), (1675, 38.0),
     (1673, 34.0), (1670, 30.5), (1660, 30.0), (1650, 29.6), (1641, 29.2),
-    (1638.8, 27.6), (1638, 24.0)]
+    (1638.8, 27.6), (1638, 24.0),
+    # down the straight front edge: without these the curve swung past the
+    # lower corner and left a notch in it
+    (1638, 21.0), (1638, 14.0), (1638, 0.0)]
 _vx = np.array([q[0] for q in VASE_REL], float)
 _vt = root_theta(_vx) + np.array([q[1] for q in VASE_REL]) * DEG
 # rasterise it in the (station, angle) plane: 20 samples per photo px and
@@ -767,10 +770,8 @@ def stamp(art, cx, cy, w, ax_v, aspect=None, top=None, bottom=None, sides='LR', 
     """Centred on photo (cx, cy) on the left side, keeping its proportions
     (on the skin with skin=True, else in texels); mirrored onto the right
     side rotated 180. tw8 sets the width in 8K texels instead of w."""
-    u0, _ = to_tex(cx - w / 2, cy)
-    u1, _ = to_tex(cx + w / 2, cy)
     uc, vc = to_tex(cx, cy)
-    tw = tw8 if tw8 is not None else u1 - u0
+    tw = tw8 if tw8 is not None else to_tex(cx + w / 2, cy)[0] - to_tex(cx - w / 2, cy)[0]
     th_ = tw / (aspect or art.width / art.height)
     if skin:
         k = skin_ratio(cx, cy)
@@ -788,7 +789,10 @@ def stamp(art, cx, cy, w, ax_v, aspect=None, top=None, bottom=None, sides='LR', 
 
 
 en = E.words_layer(['Royal', 'Air', 'Maroc'], f'{FONTS}/outfit-latin-600-normal.woff', 600, G.RED)
-# the airline's own Arabic logotype, traced from the photo (kit-tools/trace_ar.py)
+# the airline's own Arabic logotype, redrawn over the photo (kit-tools/draw_ar.py)
+# in a box a little larger than the photo's title it was measured from: that
+# spans 2240 of the box's 2280 units across, 8 to 173.7 of its 176 down
+AR_K, AR_TOP, AR_BOT = 2280 / 2240, 8 / 2240, (176 - 173.7) / 2240
 ar_ = Image.open(f'{FONTS}/../artwork/ram_title_ar_logotype.png').convert('RGBA')
 
 
@@ -832,8 +836,9 @@ WR_CROWN8, WR_BELLY8 = (1616 + 36) * 2, (1616 - 36) * 2
 # left side (photo 1): Arabic above the windows, English below
 ex, ey = G.TITLE_EN['center']
 stamp(en, ex, ey, G.TITLE_EN['width'], AX_F, top=WL_BOT8 + GAP8, sides='L')
-stamp(ar_, G.TITLE_AR['center'][0], 458.5, G.TITLE_AR['width'], AX_F,
-      bottom=WL_TOP8 - 25, sides='L')
+_c, _w = G.TITLE_AR['center'][0], G.TITLE_AR['width']
+_tw = to_tex(_c + _w / 2, 458.5)[0] - to_tex(_c - _w / 2, 458.5)[0]
+stamp(ar_, _c, 458.5, None, AX_F, bottom=WL_TOP8 - 25 + AR_BOT * _tw, sides='L', tw8=_tw * AR_K)
 # right side (eye-level photo of the right side, spans measured against its
 # windows; U in 4K units): English above the windows, a smaller Arabic below
 en_u0, en_u1 = 1457, 2934
@@ -842,8 +847,8 @@ en_h = en_w * en.height / en.width
 put(en, en_u0 + en_u1, WR_CROWN8 + 15 + en_h / 2, en_w, en_h, True)
 ar_u0, ar_u1 = 1457, 2525
 ar_w = (ar_u1 - ar_u0) * 2
-ar_h = ar_w * ar_.height / ar_.width
-put(ar_, ar_u0 + ar_u1, WR_BELLY8 - 65 - ar_h / 2, ar_w, ar_h, True)
+ar_h = ar_w * AR_K * ar_.height / ar_.width
+put(ar_, ar_u0 + ar_u1, WR_BELLY8 - 65 + AR_TOP * ar_w - ar_h / 2, ar_w * AR_K, ar_h, True)
 
 rx, ry = G.REG['center']
 stamp(reg, rx, ry, G.REG['width'], AX_A, aspect=4.9, skin=True)   # 4.9:1 on the jet
@@ -914,6 +919,34 @@ OW_W8 = 2 * 65.0                   # 15.5 px at the door's 4.2 texels per px
 OW_H8 = OW_W8 * skin_ratio(360.4, 462.3)
 ow = Image.open(f'{KITART}/oneworld.png').convert('RGBA')
 put(ow, OW_U8, OW_V8, OW_W8, OW_H8, False)
+
+# Red line round the lower fuselage ahead of the engines. In the first photo it
+# is a curve, but set right for that camera (turned 20.8 deg, 8.6 below; the
+# door edges come out straight with it) every point of it lies at one station,
+# 541 +/- 1: a plain ring. From the crown it starts with a short dash at
+# 114-117.5 deg, then, after a gap holding marks too small to read, runs solid
+# from 130 deg down past the belly line, about 15 mm wide. The right side
+# isn't seen; it is given the same line.
+RING_X, RING_W8 = 541.0, 6.0
+_u = x_to_u(RING_X, False) * 2
+_cu = np.clip(RING_W8 / 2 + 0.5 - np.abs(U8 - _u), 0, 1)
+_cols = np.nonzero(_cu)[0]
+_fwd = np.arange(int(2 * SPLIT_V))
+_deg = np.minimum(_fwd + 0.5, 4 * AX_F - _fwd - 0.5) / (2 * AX_F) * 180
+_on = ((_deg > 114) & (_deg < 117.5)) | (_deg > 130)
+for _k in _cols:
+    paint[_fwd[_on], _k] = paint[_fwd[_on], _k] * (1 - _cu[_k]) + C['R'] * _cu[_k]
+print('red line ahead of the engines: U8 %.0f, %d texels' % (_u, len(_cols)))
+
+# The rear doors are outlined in white where they stand in the red (first
+# photo). The kit's grey band inside the door edge is that outline, but
+# multiplied by the red it went dark red: combine.py shows the band white
+# wherever this mask is set. On the white below, it stays the kit's grey, as on
+# the jet.
+_band = Image.open(f'{KITART}/rear_doors.png').resize((N, N), Image.BILINEAR)
+_tint = np.clip((1 - paint.min(2) / min(G.WHITE) * 255) / 0.5, 0, 1)
+Image.fromarray((np.asarray(_band) * _tint + 0.5).astype(np.uint8)).save(f'{OUT}/fus_white8.png')
+del _band, _tint
 
 paint[~mask8] = 1.0
 # Seam padding: carry each painted strip's colour up to 12 (4K) texels out
