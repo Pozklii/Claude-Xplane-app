@@ -2,26 +2,29 @@
     Forza Views for X-Plane 12
     A FlyWithLua NG+ script
 
-    A self-directing camera in the style of the Need for Speed and Forza
-    Horizon attract modes. Every shot is generated as it starts rather than
-    picked from a list: cameras moving around the aircraft, standing by the
-    flight path, or fixed to the airframe, and the pilot's view in the
-    cockpit, with letterbox bars and fades. Shots suit what the aircraft is
-    doing (a walkaround parked, a follow car taxiing, a chase car on the
-    runway, departures and approaches, formation in cruise, a spotter at the
-    airport on the ground and low), mixed with shots
-    showing the aircraft off as Forza Horizon does a car (reels of close-ups
-    ending on a hero shot, crane reveals, sweeps along its side). At sunrise and sunset cameras line up
-    with the low sun; at night they stay close; terrain never hides the
-    aircraft for long; in thick cloud the shots move into the cockpit.
+    A self-directing camera in the spirit of Forza Horizon's garage camera
+    and the Need for Speed games' attract modes. Every shot is generated as it
+    starts rather than picked from a list, in two families. Showcase sequences
+    show the aircraft off: quick shots of its parts (nose, wingtip, intake,
+    wheels, fin...), cut straight from one to the next, camera and target both
+    gliding along the airframe, ending on a hero shot. The others suit what
+    the aircraft is doing: a walkaround parked, a follow car taxiing, a chase
+    car on the runway, departures and approaches, formation in cruise, a
+    spotter at the airport on the ground and low, cameras moving round it or
+    standing by its path. Then there's the pilot's view in the cockpit, and
+    letterbox bars and fades. At sunrise and sunset cameras line up with the
+    low sun; at night they stay close; terrain never hides the aircraft for
+    long; in thick cloud the shots move into the cockpit.
+
+    Where the parts are, and so where cameras can go, is read from the
+    aircraft's own .acf file (never changed).
 
     It can be switched on and off by hand, and it starts by itself after a
     while with no keyboard, mouse or joystick input (any input ends it again).
     X-Plane's zoom keys (+ and -) and the mouse wheel zoom the cinematic
-    camera (in every shot, cockpit included), and X-Plane's depth of field
-    stays focused on the aircraft. X-Plane's screenshot key doesn't end it,
-    and the window and messages step out of the screenshot, as X-Plane's
-    own windows do.
+    camera (in every shot, cockpit included). X-Plane's screenshot key
+    doesn't end it, and the window and messages step out of the screenshot,
+    as X-Plane's own windows do.
 
     Install: copy this file to X-Plane 12/Resources/plugins/FlyWithLua/Scripts/
     It used to be called cinematic_view.lua: remove that file if it's there
@@ -48,7 +51,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "3.9"
+local VERSION = "4.0"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -83,9 +86,9 @@ local DEFAULTS = {
     afk_timeout = 120,            -- seconds without input before it starts
     afk_safe_only = true,         -- start by itself only with the autopilot on, or parked
     mode = "mixed",               -- "mixed", "outside" or "cockpit"
-    cockpit_share = 30,           -- % of shots in the cockpit in mixed mode
-    showcase_share = 35,          -- % of outside shots that show off the aircraft (the rest suit what it's doing)
-    shot_min = 7,                 -- shortest shot, seconds
+    cockpit_share = 30,           -- % of the time in the cockpit in mixed mode
+    showcase_share = 50,          -- % of the time outside showing off the aircraft (the rest suits what it's doing)
+    shot_min = 7,                 -- shortest shot, seconds (showcase shots are quicker: about 5.5)
     shot_max = 14,                -- longest shot, seconds
     camera_pace = 0.5,            -- camera speed: how fast cameras move (0.1 to 2)
     pan_pace = 0.5,               -- panning speed: how fast cameras turn (0.1 to 2)
@@ -105,6 +108,8 @@ local DEFAULTS = {
     -- learned, not set: X-Plane's number for its chase view, so views can be
     -- switched without X-Plane announcing each change (0 until learned)
     chase_view = 0,
+    -- which version's defaults the file was saved with
+    defaults = 4,
 }
 
 local MODES = { "mixed", "outside", "cockpit" }
@@ -149,6 +154,7 @@ local function load_settings()
         f, from = io.open(settings_path("cinematic_view.ini"), "r"), "old"
     end
     if not f then return end
+    settings.defaults = 3 -- (files saved before 4.0 don't say)
     for line in f:lines() do
         local plane, metres = line:match("^size:(.-)%s*=%s*([%d%.]+)%s*$")
         if plane and tonumber(metres) then aircraft_sizes[plane] = tonumber(metres) end
@@ -165,6 +171,10 @@ local function load_settings()
         end
     end
     f:close()
+    -- the Showcase default went from 35 to 50 in 4.0: someone still on the old
+    -- default gets the new one; a share they chose is kept
+    if settings.defaults < 4 and settings.showcase_share == 35 then settings.showcase_share = DEFAULTS.showcase_share end
+    settings.defaults = DEFAULTS.defaults
     sanitize_settings()
     return from
 end
@@ -197,6 +207,12 @@ local rad, deg, abs = math.rad, math.deg, math.abs
 function M.clamp(v, lo, hi) if v < lo then return lo elseif v > hi then return hi end return v end
 function M.lerp(a, b, k) return a + (b - a) * k end
 function M.ease(k) k = M.clamp(k, 0, 1) return k * k * (3 - 2 * k) end
+-- Through a shot at a steady speed: it's moving at the cut in and still moving
+-- at the cut out. Held past its end, it coasts to a stop a little further on.
+function M.steady(k)
+    if k <= 1 then return math.max(k, 0) end
+    return 1 + 0.2 * (1 - math.exp((1 - k) / 0.2))
+end
 function M.wrap180(a) return (a + 180) % 360 - 180 end
 function M.rand(lo, hi) return lo + (hi - lo) * math.random() end
 function M.sign() return math.random() < 0.5 and -1 or 1 end
@@ -217,6 +233,20 @@ function M.body_to_world(x, y, z, psi, the, phi)
     a = rad(-psi)
     ca, sa = cos(a), sin(a)
     x, z = x * ca + z * sa, -x * sa + z * ca
+    return x, y, z
+end
+
+-- And back: X-Plane's local axes into aircraft axes.
+function M.world_to_body(x, y, z, psi, the, phi)
+    local a = rad(psi)
+    local ca, sa = cos(a), sin(a)
+    x, z = x * ca + z * sa, -x * sa + z * ca
+    a = rad(-the)
+    ca, sa = cos(a), sin(a)
+    y, z = y * ca - z * sa, y * sa + z * ca
+    a = rad(phi)
+    ca, sa = cos(a), sin(a)
+    x, y = x * ca - y * sa, x * sa + y * ca
     return x, y, z
 end
 
@@ -366,6 +396,7 @@ do
         tire_x = "sim/flightmodel/parts/tire_x_no_deflection",
         tire_y = "sim/flightmodel/parts/tire_y_no_deflection",
         tire_z = "sim/flightmodel/parts/tire_z_no_deflection",
+        gear_down = "sim/flightmodel2/gear/deploy_ratio",
         num_engines = "sim/aircraft/engine/acf_num_engines",
         eng_x = "sim/flightmodel2/engines/location_x_mtr",
         eng_y = "sim/flightmodel2/engines/location_y_mtr",
@@ -389,7 +420,7 @@ local function gf(r, default) if r then return XP.getf(r) end return default or 
 local function gd(r, default) if r then return XP.getd(r) end return default or 0 end
 
 local VIEW_3D_COCKPIT = 1026
-local CMD_COCKPIT = "sim/view/3d_cockpit_cmnd_look_forward"
+local CMD_COCKPIT = "sim/view/3d_cockpit_cmnd_look"
 local CMD_CHASE = "sim/view/chase"
 
 ------------------------------------------------------------------------------
@@ -503,14 +534,407 @@ local function write_head(x, y, z, psi, the, phi)
     if R.head_phi then XP.setf(R.head_phi, phi) end
 end
 
--- Rough wingspan in metres: the aircraft's size if X-Plane reports a
--- plausible one, otherwise a guess from its maximum weight.
-local function aircraft_size()
+------------------------------------------------------------------------------
+-- The aircraft's shape: where its nose, wings, tail and engines are, how big
+-- it is, and where a camera would be inside it. All in metres from its centre
+-- of gravity, in its own axes: x right, y up, z aft.
+--
+-- It comes from the aircraft's own file (the .acf, which describes each part
+-- of the airframe, in feet from Plane Maker's origin), read once and never
+-- changed. Where that can't be read, or doesn't agree with what X-Plane says
+-- about the aircraft, it's estimated from its size, and cameras keep further
+-- off.
+--
+-- A shape is:
+--   size, span, len, nose, tail, reach   (reach: its furthest point)
+--   tubes   the fuselage first, then nacelles, tanks and so on: each at x,
+--           with stations { z, half-width, bottom, top } from front to back
+--   segs    the flying surfaces, in pieces: leading edge at each end
+--           (x0, y0, z0 and x1, y1, z1) and chord (c0, c1)
+--   wing    the right wing's pieces, from the root out
+--   fin, tailplane   one piece of each
+--   margin  how far cameras keep off it
+------------------------------------------------------------------------------
+
+local SHAPE = {}
+do
+local FT = 0.3048
+
+local function pilots_eye()
+    local x, y, z = gf(R.eye_x), gf(R.eye_y), gf(R.eye_z)
+    if (x ~= 0 or y ~= 0 or z ~= 0) and abs(x) < 3 and abs(y) < 15 and abs(z) < 50 then return x, y, z end
+end
+
+-- About how big an aircraft this heavy is (metres).
+local function weight_guess()
     local m = gf(R.m_max)
-    local guess = m > 100 and 0.9 * m ^ (1 / 3) or 15
-    local s = math.max(gf(R.size_x), gf(R.size_z))
-    if s > 4 and s < 120 and s > 0.5 * guess then guess = s end
-    return M.clamp(guess, 8, 70)
+    return m > 100 and 0.9 * m ^ (1 / 3) or 15
+end
+
+local WANTED = {
+    _part_x = true, _part_y = true, _part_z = true, _semilen_SEG = true, _Croot = true, _Ctip = true,
+    _sweep_design = true, _dihed_design = true, _is_right_mult = true,
+}
+
+-- The parts in an aircraft file. X-Plane 12's lists them as _body and _wing;
+-- X-Plane 11's as _part, numbered: propellers to 7, flying surfaces to 55,
+-- bodies from 56.
+local function read_parts(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local bodies, wings, acf, numbered = {}, {}, {}, false
+    local function item(t, i)
+        t[i] = t[i] or { rows = {} }
+        return t[i]
+    end
+    for line in f:lines() do
+        local b = line:byte(4)
+        if (b == 98 or b == 119 or b == 112) and line:sub(1, 3) == "P _" then -- _body, _wing, _part
+            local i, row, point, axis, v
+            if b ~= 119 then i, row, point, axis, v = line:match("^P _%a+/(%d+)/_geo_xyz/(%d+),(%d+),(%d) (%S+)") end
+            if i then
+                i = tonumber(i) - (b == 112 and 56 or 0)
+                if i >= 0 then
+                    local rows = item(bodies, i).rows
+                    rows[row] = rows[row] or {}
+                    rows[row][point] = rows[row][point] or { 0, 0, 0 }
+                    rows[row][point][tonumber(axis) + 1] = tonumber(v) or 0
+                end
+            else
+                local kind, n, key, value = line:match("^P _(%a+)/(%d+)/(_%a[%a_]*) (%S+)")
+                if key and WANTED[key] then
+                    n = tonumber(n)
+                    if kind == "part" then numbered = true end
+                    local t = kind == "body" and item(bodies, n) or kind == "wing" and item(wings, n)
+                        or kind == "part" and (n >= 56 and item(bodies, n - 56) or item(wings, n))
+                    if t then t[key] = tonumber(value) end
+                end
+            end
+        elseif b == 99 and line:sub(1, 7) == "P acf/_" then
+            local key, value = line:match("^P acf/(_%S+) (%S+)")
+            if key == "_cgY" or key == "_cgZ" or (key and key:match("^_pe_xyz/%d$")) then acf[key] = tonumber(value) end
+        end
+    end
+    f:close()
+    if numbered then for i = 0, 7 do wings[i] = nil end end
+    return bodies, wings, acf
+end
+
+-- A body as a tube: its cross-section at each station along it. Dips between
+-- wider stations are filled in: some files leave odd ones, and a camera has
+-- no business in one.
+local function tube_of(b, cy, cz)
+    if not (b._part_x and b._part_y and b._part_z) then return nil end
+    local st = {}
+    for _, row in pairs(b.rows) do
+        local z, n, w, lo, hi, used = 0, 0, 0, math.huge, -math.huge, false
+        for _, p in pairs(row) do
+            z, n, w = z + p[3], n + 1, math.max(w, abs(p[1]))
+            lo, hi = math.min(lo, p[2]), math.max(hi, p[2])
+            used = used or abs(p[1]) + abs(p[2]) + abs(p[3]) > 1e-4
+        end
+        if used then
+            st[#st + 1] = { (z / n + b._part_z - cz) * FT, w * FT, (lo + b._part_y - cy) * FT, (hi + b._part_y - cy) * FT }
+        end
+    end
+    if #st < 3 then return nil end
+    table.sort(st, function(p, q) return p[1] < q[1] end)
+    local after = {}
+    local w, lo, hi = 0, math.huge, -math.huge
+    for i = #st, 1, -1 do
+        w, lo, hi = math.max(w, st[i][2]), math.min(lo, st[i][3]), math.max(hi, st[i][4])
+        after[i] = { w, lo, hi }
+    end
+    w, lo, hi = 0, math.huge, -math.huge
+    for i = 1, #st do
+        w, lo, hi = math.max(w, st[i][2]), math.min(lo, st[i][3]), math.max(hi, st[i][4])
+        st[i][2], st[i][3], st[i][4] = math.min(w, after[i][1]), math.max(lo, after[i][2]), math.min(hi, after[i][3])
+    end
+    if w < 0.1 or st[#st][1] - st[1][1] < 0.4 then return nil end
+    return { x = b._part_x * FT, st = st, z0 = st[1][1], z1 = st[#st][1], w = w }
+end
+
+-- A flying surface's piece: its length runs along the quarter-chord line.
+local function seg_of(w, cy, cz)
+    local len, c0, c1 = w._semilen_SEG, w._Croot, w._Ctip
+    if not (len and c0 and c1 and w._part_x and w._part_y and w._part_z) or len * FT < 0.15 or c0 <= 0 then return nil end
+    local sw, dih = rad(w._sweep_design or 0), rad(w._dihed_design or 0)
+    local side = (w._is_right_mult or 1) < 0 and -1 or 1
+    local x0, y0, z0 = w._part_x * FT, (w._part_y - cy) * FT, (w._part_z - cz) * FT
+    c0, c1, len = c0 * FT, c1 * FT, len * FT
+    return { x0 = x0, y0 = y0, z0 = z0, c0 = c0, c1 = c1, dih = deg(dih),
+        x1 = x0 + side * len * cos(sw) * cos(dih), y1 = y0 + len * cos(sw) * sin(dih),
+        z1 = z0 + 0.25 * c0 + len * sin(sw) - 0.25 * c1 }
+end
+
+-- A shape's tube at a station: half-width, bottom, top (its ends beyond them).
+local function tube_at(tube, z)
+    local st = tube.st
+    if z <= st[1][1] then return st[1][2], st[1][3], st[1][4] end
+    for i = 2, #st do
+        local a, b = st[i - 1], st[i]
+        if z <= b[1] then
+            local k = (z - a[1]) / math.max(b[1] - a[1], 1e-6)
+            return M.lerp(a[2], b[2], k), M.lerp(a[3], b[3], k), M.lerp(a[4], b[4], k)
+        end
+    end
+    local e = st[#st]
+    return e[2], e[3], e[4]
+end
+function SHAPE.fuselage_at(sh, z) return tube_at(sh.tubes[1], z) end
+
+-- A shape worked out from sizes alone: a tube the length of the aircraft
+-- with the cockpit near the front, a wing, a fin and a tailplane.
+local function estimate(size, span, len)
+    local _, ey, ez = pilots_eye()
+    local jet = size > 25
+    local r = 0.055 * len + 0.35
+    local nose = ez and math.min(ez - 0.06 * len - 1, -0.3 * len) or -0.45 * len
+    local tail = nose + 1.03 * len
+    local mid = ey and M.clamp(ey - 0.3 * r, -0.6 * r, 0.06 * len) or 0
+    local lo, hi = math.min(mid - r, -0.7 * r), mid + r
+    local function station(z, k, lift) return { z, k * r, mid + (lo - mid) * k + lift * r, mid + (hi - mid) * k + lift * r } end
+    local fuselage = { x = 0, z0 = nose, z1 = tail, w = r, st = { station(nose, 0.15, 0), station(nose + 0.03 * len, 0.55, 0),
+        station(nose + 0.1 * len, 1, 0), station(nose + 0.62 * len, 1, 0), station(tail, 0.3, 0.3) } }
+    local half = span / 2
+    local sweep = jet and 0.47 or 0
+    local wing = { x0 = 0.5 * r, y0 = -0.3 * r, z0 = (jet and -0.12 or -0.07) * len, c0 = 0.19 * len, c1 = (jet and 0.06 or 0.14) * len, dih = 4 }
+    wing.x1, wing.y1, wing.z1 = half, wing.y0 + 0.07 * half, wing.z0 + sweep * half
+    local fin = { x0 = 0, y0 = mid + 0.6 * r, z0 = tail - 0.2 * len, c0 = 0.16 * len, c1 = 0.07 * len, dih = 90 }
+    fin.x1, fin.y1, fin.z1 = 0, 0.24 * len, fin.z0 + (jet and 0.13 or 0.06) * len
+    local plane = { x0 = 0.2 * r, y0 = mid + 0.4 * r, z0 = tail - 0.12 * len, c0 = 0.12 * len, c1 = 0.06 * len, dih = 0 }
+    plane.x1, plane.y1, plane.z1 = 0.17 * len, plane.y0, plane.z0 + (jet and 0.07 or 0.02) * len
+    local function mirrored(g)
+        local m = {}
+        for k, v in pairs(g) do m[k] = v end
+        m.x0, m.x1 = -g.x0, -g.x1
+        return m
+    end
+    return { known = false, size = size, span = span, len = len, nose = nose, tail = tail, tubes = { fuselage },
+        segs = { wing, mirrored(wing), fin, plane, mirrored(plane) }, wing = { wing }, fin = fin, tailplane = plane,
+        reach = math.max(-nose, tail, half), margin = 0.35 + 0.02 * size }
+end
+
+-- The right wing, from the piece that reaches furthest out back to the root;
+-- the fin; and the tailplane.
+local function find_surfaces(sh)
+    local tip
+    for _, g in ipairs(sh.segs) do
+        if g.x1 > g.x0 and (not tip or g.x1 > tip.x1) then tip = g end
+    end
+    if not tip then return false end
+    local wing, used, cur = { tip }, { [tip] = true }, tip
+    local near = math.max(0.06 * tip.x1, 0.4)
+    while cur.x0 > 0.3 do
+        local inner
+        for _, g in ipairs(sh.segs) do
+            if not used[g] and g.x1 > g.x0 and abs(g.x1 - cur.x0) < near and abs(g.y1 - cur.y0) < 2 * near
+                and abs(g.z1 - cur.z0) < g.c1 + near then inner = g end
+        end
+        if not inner then break end
+        table.insert(wing, 1, inner)
+        used[inner], cur = true, inner
+    end
+    while #wing > 1 and abs(wing[#wing].dih) > 50 do wing[#wing] = nil end -- (winglets aren't the wing's edge)
+    sh.wing = wing
+    for _, g in ipairs(sh.segs) do
+        if not used[g] and g.x1 > g.x0 - 0.01 and (g.z0 + g.z1) / 2 > 0.2 * sh.tail then
+            local up, out = g.y1 - g.y0, g.x1 - g.x0
+            if up > 0.4 * out and abs(g.x0) < 0.25 * tip.x1 and (not sh.fin or g.y1 > sh.fin.y1) then sh.fin = g end
+            if out > abs(up) and out > 0.05 * tip.x1 and (not sh.tailplane or g.x1 > sh.tailplane.x1) then sh.tailplane = g end
+        end
+    end
+    return true
+end
+
+-- The shape in an aircraft file, or nil and why not.
+local function from_file(path)
+    local bodies, wings, acf = read_parts(path)
+    if not bodies then return nil, "it can't be opened" end
+    local cy, cz = acf._cgY, acf._cgZ
+    if not (cy and cz) then return nil, "it's in an older format" end
+    local tubes, longest = {}, 0
+    for i, b in pairs(bodies) do
+        local t = tube_of(b, cy, cz)
+        if t then
+            t.i = i
+            tubes[#tubes + 1] = t
+            if abs(t.x) < 0.2 then longest = math.max(longest, t.z1 - t.z0) end
+        end
+    end
+    -- the fuselage: Plane Maker's first body, unless a much longer one is
+    table.sort(tubes, function(a, b) return a.i < b.i end)
+    local body
+    for i, t in ipairs(tubes) do
+        if abs(t.x) < 0.2 and t.z1 - t.z0 > 0.5 * longest then body = i break end
+    end
+    if not body then return nil, "it has no fuselage" end
+    table.insert(tubes, 1, table.remove(tubes, body))
+    local f = tubes[1]
+    local sh = { known = true, tubes = tubes, segs = {}, nose = f.z0, tail = f.z1, margin = 0.7 }
+    for _, w in pairs(wings) do sh.segs[#sh.segs + 1] = seg_of(w, cy, cz) end
+    local half, top = 0, 0
+    for _, g in ipairs(sh.segs) do
+        half, top = math.max(half, abs(g.x0), abs(g.x1)), math.max(top, g.y1)
+        sh.tail = math.max(sh.tail, g.z0 + g.c0, g.z1 + g.c1)
+    end
+    sh.len, sh.span = sh.tail - sh.nose, 2 * math.max(half, f.w)
+    sh.size = math.max(sh.len, sh.span)
+    sh.reach = 0
+    for _, t in ipairs(tubes) do sh.reach = math.max(sh.reach, -t.z0, t.z1) end
+    for _, g in ipairs(sh.segs) do
+        for _, z in ipairs({ g.z1, g.z1 + g.c1 }) do sh.reach = math.max(sh.reach, sqrt(g.x1 ^ 2 + g.y1 ^ 2 + z ^ 2)) end
+    end
+    -- does it make sense, and is it the aircraft X-Plane is flying?
+    local guess = weight_guess()
+    if sh.size < 0.35 * guess or sh.size > 4 * guess then return nil, string.format("%.0f m long doesn't fit its weight", sh.len) end
+    local ex, ey, ez = pilots_eye()
+    if ex then
+        local fy, fz = (acf["_pe_xyz/1"] or 0) - cy, (acf["_pe_xyz/2"] or 0) - cz
+        if abs(fy * FT - ey) > 1.5 or abs(fz * FT - ez) > 1.5 then return nil, "its cockpit isn't where X-Plane says" end
+        if ez < sh.nose - 0.5 or ez > sh.tail then return nil, "its cockpit is outside its fuselage" end
+    end
+    local rough = estimate(sh.size, sh.span, sh.len)
+    if not find_surfaces(sh) then sh.wing = rough.wing end
+    sh.fin, sh.tailplane = sh.fin or rough.fin, sh.tailplane or rough.tailplane
+    return sh
+end
+
+-- The aircraft's file, from FlyWithLua (its folder, or the file itself).
+local function acf_path()
+    local path, name = AIRCRAFT_PATH, AIRCRAFT_FILENAME
+    if type(path) ~= "string" or path == "" then return nil end
+    if path:lower():match("%.acf$") then return path end
+    if type(name) ~= "string" or name == "" then return nil end
+    return path .. (path:match("[/\\]$") and "" or "/") .. name
+end
+
+local file = { path = false, shape = nil }
+local function file_shape()
+    local path = acf_path()
+    if path ~= file.path then
+        file.path, file.shape = path, nil
+        local ok, sh, why = false, nil, "X-Plane doesn't say which it is"
+        if path then
+            ok, sh, why = pcall(from_file, path)
+            if not ok then sh, why = nil, tostring(sh) end
+        end
+        file.shape = sh
+        if sh then
+            log(string.format("read the aircraft's shape from its file: %.1f m long, %.1f m across, %d bodies, %d wing pieces",
+                sh.len, sh.span, #sh.tubes, #sh.segs))
+        else
+            log("couldn't use the aircraft's file for its shape (" .. why .. "): estimating it from its size")
+        end
+    end
+    return file.shape
+end
+
+-- Its size in metres: the longer of its span and its length. X-Plane's own
+-- figures for these (which it uses for shadows) are half of each, from the
+-- middle out. Where they don't fit its weight, a guess from that.
+local function sizes()
+    local sh = file_shape()
+    if sh then return sh.size, sh.span, sh.len end
+    local guess = weight_guess()
+    local span, len = 2 * gf(R.size_x), 2 * 0.95 * gf(R.size_z) -- (the length has a little added)
+    local s = math.max(span, len)
+    if s > 4 and s < 120 and s > 0.4 * guess and s < 3.5 * guess then
+        return s, span > 0.25 * s and span or s, len > 0.25 * s and len or s
+    end
+    guess = M.clamp(guess, 8, 70)
+    return guess, guess, guess
+end
+function SHAPE.size() return M.clamp((sizes()), 4, 100) end
+
+local rough = { size = nil }
+-- The shape for now: from the file, or estimated for the size in use.
+function SHAPE.current()
+    local sh = file_shape()
+    if sh then return sh end
+    local _, ey, ez = pilots_eye()
+    if rough.size ~= CV.size or rough.ey ~= ey or rough.ez ~= ez then
+        -- (a size set by hand can make it bigger, never smaller: that's for framing)
+        local s, span, len = sizes()
+        local k = math.max(CV.size / s, 1)
+        rough = { size = CV.size, ey = ey, ez = ez, shape = estimate(s * k, span * k, len * k) }
+    end
+    return rough.shape
+end
+
+-- A point on the right wing's leading edge a fraction of the way out: x, y,
+-- z, the chord there, and which way the edge runs.
+function SHAPE.wing_at(sh, u)
+    local first, last = sh.wing[1], sh.wing[#sh.wing]
+    local x = M.lerp(first.x0, last.x1, u)
+    local g = last
+    for i = #sh.wing, 1, -1 do if x <= sh.wing[i].x1 then g = sh.wing[i] end end
+    local k = M.clamp((x - g.x0) / math.max(g.x1 - g.x0, 0.01), 0, 1)
+    return x, M.lerp(g.y0, g.y1, k), M.lerp(g.z0, g.z1, k), M.lerp(g.c0, g.c1, k),
+        { g.x1 - g.x0, g.y1 - g.y0, g.z1 - g.z0 }
+end
+
+-- The nacelle (or other tube off the centre) round a point: its front, back
+-- and half-width.
+function SHAPE.nacelle_at(sh, x, y, z)
+    local best, d
+    for i = 2, #sh.tubes do
+        local t = sh.tubes[i]
+        local dz = math.max(t.z0 - z, z - t.z1, 0)
+        local _, lo, hi = tube_at(t, z)
+        local off = sqrt((t.x - x) ^ 2 + ((lo + hi) / 2 - y) ^ 2 + dz * dz)
+        if off < math.max(1.2 * t.w, 0.8) and t.z1 - t.z0 < 0.45 * sh.len and (not d or off < d) then best, d = t, off end
+    end
+    if best then return best.z0, best.z1, best.w end
+end
+
+local function in_tube(t, x, y, z, m)
+    if z < t.z0 - m or z > t.z1 + m then return false end
+    local w, lo, hi = tube_at(t, z)
+    return ((x - t.x) / math.max(w + m, 0.01)) ^ 2 + ((y - (lo + hi) / 2) / math.max((hi - lo) / 2 + m, 0.01)) ^ 2 < 1
+end
+
+local function in_seg(g, x, y, z, m)
+    local dx, dy = g.x1 - g.x0, g.y1 - g.y0
+    local len = sqrt(dx * dx + dy * dy)
+    if len < 0.01 then return false end
+    local u = ((x - g.x0) * dx + (y - g.y0) * dy) / (len * len)
+    if u < -m / len or u > 1 + m / len then return false end
+    u = M.clamp(u, 0, 1)
+    local c, z0 = M.lerp(g.c0, g.c1, u), M.lerp(g.z0, g.z1, u)
+    if z < z0 - m or z > z0 + c + m then return false end
+    return abs((x - g.x0) * dy - (y - g.y0) * dx) / len < 0.06 * c + m
+end
+
+-- Whether a point is at least m metres clear of the airframe.
+function SHAPE.clear(sh, x, y, z, m)
+    for _, t in ipairs(sh.tubes) do if in_tube(t, x, y, z, m) then return false end end
+    for _, g in ipairs(sh.segs) do if in_seg(g, x, y, z, m) then return false end end
+    return true
+end
+
+-- Whether the airframe is out of the way between a camera and what it looks
+-- at, up to `keep` metres short of it.
+function SHAPE.sees(sh, cx, cy, cz, tx, ty, tz, keep)
+    local d = sqrt((tx - cx) ^ 2 + (ty - cy) ^ 2 + (tz - cz) ^ 2)
+    local n = 24
+    for i = 1, n do
+        local k = i / n
+        if d * (1 - k) < keep then return true end
+        if not SHAPE.clear(sh, cx + (tx - cx) * k, cy + (ty - cy) * k, cz + (tz - cz) * k, 0) then return false end
+    end
+    return true
+end
+
+-- For a point inside the fuselage, or against it: how far out to the side
+-- it has to go (its new x), or nil.
+function SHAPE.outside_x(sh, x, y, z)
+    local t, m = sh.tubes[1], 0.5
+    if not in_tube(t, x, y, z, m) then return nil end
+    local w, lo, hi = tube_at(t, z)
+    local k = (y - (lo + hi) / 2) / ((hi - lo) / 2 + m)
+    return t.x + (x < t.x and -1 or 1) * (w + m) * sqrt(math.max(1 - k * k, 0)) * 1.001
+end
 end
 
 -- Which aircraft this is, for its size setting.
@@ -520,11 +944,11 @@ local function aircraft_key()
     return (key:gsub("[\r\n=]", ""))
 end
 
--- The size shots are framed and kept clear by: set for this aircraft, or worked out.
+-- The size shots are framed by: set for this aircraft, or worked out.
 local function current_size()
     local set = aircraft_sizes[aircraft_key()]
     if set then return M.clamp(set, 4, 100) end
-    return aircraft_size()
+    return SHAPE.size()
 end
 
 -- The cockpit eye point. X-Plane's default eye point, unless the head is
@@ -750,8 +1174,9 @@ end
 -- aircraft), mounted ones drifting and the pilot's head panning. Zooming in
 -- magnifies motion, so a zoomed-in camera moves less.
 --
--- Cameras keep outside a sphere round the aircraft sized from its span (the
--- aircraft size setting), so they don't clip it.
+-- Cameras keep outside a sphere round the aircraft that takes in all of it
+-- (part shots, which go nearer, check their way past it instead), and none is
+-- ever drawn from inside the fuselage.
 ------------------------------------------------------------------------------
 
 -- Weights for: parked, taxiing, takeoff or landing roll, low (below about
@@ -774,8 +1199,9 @@ local function body_point(c, ox, oy, oz)
     return c.x + wx, c.y + wy, c.z + wz
 end
 
--- Cameras stay outside this distance from the aircraft's centre.
-local function clearance(c) return 0.65 * c.size + 2 end
+-- Cameras stay outside this distance from the aircraft's centre, close-ups
+-- aside: beyond the ends of it, however small the size setting.
+local function clearance(c) return math.max(0.65 * c.size, c.shape.reach) + 2 end
 
 local function keep_clear(c, x, y, z)
     local dx, dy, dz = x - c.x, y - c.y, z - c.z
@@ -820,7 +1246,7 @@ local function mounted(out, c, ox, oy, oz, tx, ty, tz)
     out.zoom = 1
 end
 
--- A tilted horizon now and then, as racing games do.
+-- A tilted horizon now and then.
 local function maybe_dutch(chance, most)
     if math.random() < chance then return M.sign() * M.rand(most * 0.4, most) end
     return 0
@@ -859,10 +1285,10 @@ local ORBITING = {
         local phase = CV.phase or "cruise"
         local el = ELEVATION[phase]
         local plan = not s.def.reveal and light_plan()
-        s.f = M.rand(0.32, 0.62) -- how much of the picture's width the aircraft fills
+        s.f = M.rand(0.4, 0.75) -- how much of the picture's width the aircraft fills
         s.zoom = math.random() < LONG_LENS[phase] and M.rand(2.5, 6) or 1
         if CV.light == "night" then
-            s.f, s.zoom = M.rand(0.5, 0.72), 1 -- close, where its own lights show it
+            s.f, s.zoom = M.rand(0.6, 0.85), 1 -- close, where its own lights show it
         end
         s.d0 = math.max(framing_distance(S, s.f) * s.zoom, clearance(c) + 3)
         s.az0 = s.def.reveal and (180 + M.rand(-40, 40)) or fresh_azimuth()
@@ -920,7 +1346,7 @@ local ORBITING = {
             s.acc = s.acc + ((c.gs - s.gs) / c.dt - s.acc) * M.smooth(c.dt, 0.6)
         end
         s.gs = c.gs
-        local k = M.ease(t / s.duration)
+        local k = M.steady(t / s.duration)
         local d = s.d0 * s.kd ^ k
         if s.behind then d = d + M.clamp(s.acc * 1.5, -4, 10) end -- springs back as it accelerates
         local a, e = rad(s.az0 + s.daz * k), rad(s.el0 + s.del * k)
@@ -1091,18 +1517,22 @@ local MOUNTED = {
         s.drift = M.sign() * math.tan(rad(math.min(MOTION_RATE * s.pan * s.duration * 0.5, 15))) * reach
     end,
     update = function(s, c, t, out)
-        local k = M.ease(t / s.duration) - 0.5
+        local k = M.steady(t / s.duration) - 0.5
         mounted(out, c, s.mx, s.my, s.mz, s.lx + s.drift * k, s.ly, s.lz)
     end,
 }
 
 ------------------------------------------------------------------------------
--- Two families of outside shots, mixed by the Showcase setting:
+-- Two families of outside shots, mixed by the Showcase setting (a share of
+-- the time):
 --
---   showcase  shots showing off the aircraft, as Forza Horizon does a car:
---             a reel of quick close-ups cut together ending on a hero shot,
---             hero shots from a low front three-quarter, crane reveals, slow
---             sweeps along its side, and close-ups on their own.
+--   showcase  the aircraft shown off as Forza Horizon's garage shows a car: a
+--             sequence of shots of about 5.5 seconds, cut straight from one
+--             to the next, most of them of one part (the nose, a wingtip, an
+--             intake, a wheel, the fin...), with the camera and what it looks
+--             at both gliding along the airframe, already moving at each cut;
+--             a shot of the whole aircraft among them, and a hero shot to
+--             end on. A dozen shots parked, fewer on the move.
 --   flight    shots suited to what it's doing: a walkaround at head height
 --             parked, a follow car taxiing, a chase car on the runway, a
 --             departure from behind climbing out, a long lens head-on on the
@@ -1114,12 +1544,11 @@ local MOUNTED = {
 -- Both are picked as one shot ends, like any other: none cuts in when
 -- something happens.
 --
--- Close-ups are cameras bolted to the airframe near a part: the nose, the
--- tail, a main gear leg, the inner flap, an engine. Where the parts are comes
--- from X-Plane where it says (in the aircraft's own axes: metres right, up
--- and aft of its centre), otherwise it's guessed from the aircraft's size.
--- They go nearer than other cameras (inside the clearance sphere), to spots
--- that are usually clear of the airframe.
+-- The part shots are cameras bolted to the airframe. Where the parts are
+-- comes from the aircraft's shape (above) and, for the gear and engines, from
+-- X-Plane. Each is made up as it starts and checked along its whole path: the
+-- camera clear of the airframe and the ground, with nothing in the way of
+-- what it looks at. One that doesn't fit is made up again.
 ------------------------------------------------------------------------------
 
 local SHOTS
@@ -1161,11 +1590,11 @@ local function engine_at(i, S)
     return k * (n >= 4 and 0.33 or 0.17) * S, -0.06 * S, -0.08 * S
 end
 
--- Now and then (for a hero shot or a close-up) a wide-angle lens, as Forza
--- does: wider than X-Plane's own field of view, the camera nearer to keep the
--- framing, so what's nearest looms large. Never wider than about 95 degrees
--- across, so with a wide field of view already it widens less, or not at all.
--- The zoom, or nil for the usual lens.
+-- Now and then (for a hero shot or a part shot) a wide-angle lens: wider than
+-- X-Plane's own field of view, the camera nearer to keep the framing, so
+-- what's nearest looms large. Never wider than about 95 degrees across, so
+-- with a wide field of view already it widens less, or not at all. The zoom,
+-- or nil for the usual lens.
 local WIDE_CHANCE, WIDEST = 0.4, math.tan(rad(47.5))
 local function wide_lens()
     if not settings.wide_angle or math.random() > WIDE_CHANCE then return nil end
@@ -1174,91 +1603,218 @@ local function wide_lens()
     return z
 end
 
--- A close camera: where it is and what it looks at, bolted to the airframe,
--- the look drifting a little over the shot (on a wide-angle lens, nearer to
--- keep the part the same size, but no nearer than 2.5 m). It sets the shot's
--- aim point (in the world) for focus.
-local function close_init(s, mx, my, mz, lx, ly, lz)
-    local reach = sqrt((mx - lx) ^ 2 + (my - ly) ^ 2 + (mz - lz) ^ 2)
-    local wide = wide_lens()
-    if wide then
-        local k = math.min(1, math.max(wide, 2.5 / math.max(reach, 0.01)))
-        mx, my, mz = lx + (mx - lx) * k, ly + (my - ly) * k, lz + (mz - lz) * k
-        reach, s.wide = reach * k, wide
+-- A part shot, from a description of what it shows: a point on the airframe
+-- (x, y, z) and how wide a piece of it to show (size), where the camera is
+-- from there (az, 0 ahead of it to 180 behind, on the side it's on, and el
+-- up), which way the camera glides, how far what it looks at follows (of the
+-- way the camera goes), and how much of the airframe round the point to
+-- look through (keep). True if one was found that fits.
+local LENSES = { 1, 1, 1.35, 1.8 }
+local TRAVEL = 1.25 -- how far they go, to other cameras' at the same speed
+
+local function frame_part(s, c, describe)
+    local sh = c.shape
+    local ground = terrain_y(c.x, c.y, c.z) or c.y - c.agl
+    local floor = ground - c.y + 0.9
+    local travel = math.min(MOTION_RATE * s.pace * s.duration * TRAVEL, 28)
+    local turn = MOTION_RATE * s.pan * s.duration * TRAVEL
+    if math.random() < 0.45 then CV.part_side = -(CV.part_side or 1) end
+    CV.part_side = CV.part_side or M.sign()
+    for try = 1, 40 do
+        if try % 10 == 0 then CV.part_side = -CV.part_side end
+        local side = CV.part_side
+        local p = describe(c, sh, side)
+        if not p then return false end
+        side = p.side or side
+        local wide = wide_lens()
+        local lens = wide or LENSES[math.random(#LENSES)]
+        -- (the more tries, the wider it looks for somewhere to be)
+        local az = rad(M.rand(p.az[1], p.az[2]) + M.rand(-1, 1) * try)
+        local el = rad(M.rand(p.el[1], p.el[2]) + M.rand(-0.4, 1) * try)
+        local d = math.max(p.size * lens / (2 * M.rand(0.7, 0.95) * fov_tan()), p.near or 2.2, p.keep + 1.5)
+        local ox, oy, oz = side * sin(az) * cos(el) * d, sin(el) * d, -cos(az) * cos(el) * d
+        local gx, gy, gz = p.go[1], p.go[2], p.go[3]
+        local n = d * math.tan(rad(travel) / 2) * M.sign() / math.max(sqrt(gx * gx + gy * gy + gz * gz), 0.01)
+        gx, gy, gz = gx * n, gy * n, gz * n -- (half the way it glides)
+        local follow = math.max(p.follow, 1 - turn / travel)
+        local at = { p.x, p.y, p.z, gx * follow, gy * follow, gz * follow }
+        -- (never aimed into the ground: X-Plane gives the wheels' places with
+        -- the struts unloaded, lower than they are with its weight on them)
+        at[2] = math.max(at[2], ground - c.y + 0.4 + abs(at[5]))
+        local from = { p.x + ox, p.y + oy, p.z + oz, gx, gy, gz }
+        local low = math.min(from[2] - abs(gy), from[2] + 1.4 * gy)
+        if low < floor then from[2] = from[2] + floor - low end
+        local fits = true
+        for i = 0, 6 do
+            local k = i * 0.2 * 2 - 1 -- (from its start to as far as it goes when held)
+            local cx, cy, cz = from[1] + k * from[4], from[2] + k * from[5], from[3] + k * from[6]
+            if not SHAPE.clear(sh, cx, cy, cz, sh.margin)
+                or not SHAPE.sees(sh, cx, cy, cz, at[1] + k * at[4], at[2] + k * at[5], at[3] + k * at[6], p.keep) then
+                fits = false
+                break
+            end
+        end
+        if fits then
+            s.from, s.at, s.lens, s.wide = from, at, lens, wide
+            return true
+        end
     end
-    s.mx, s.my, s.mz, s.lx, s.ly, s.lz = mx, my, mz, lx, ly, lz
-    s.drift = M.sign() * math.tan(rad(math.min(MOTION_RATE * s.pan * s.duration * 0.3, 6))) * reach
+    return false
 end
 
-local function close_update(s, c, t, out)
-    local lx = s.lx + s.drift * (M.ease(t / s.duration) - 0.5)
-    mounted(out, c, s.mx, s.my, s.mz, lx, s.ly, s.lz)
-    out.zoom = s.wide or 1
-    s.aim_x, s.aim_y, s.aim_z = body_point(c, lx, s.ly, s.lz)
+local function part_update(s, c, t, out)
+    local k = M.steady(t / s.duration) * 2 - 1
+    local f, a = s.from, s.at
+    local ax, ay, az = a[1] + k * a[4], a[2] + k * a[5], a[3] + k * a[6]
+    mounted(out, c, f[1] + k * f[4], f[2] + k * f[5], f[3] + k * f[6], ax, ay, az)
+    out.zoom = s.lens
+    s.aim_x, s.aim_y, s.aim_z = body_point(c, ax, ay, az) -- (for focus)
 end
 
--- By a main gear leg: under the wing behind it, looking forward at the leg
--- and its well, or under the belly ahead of it, looking back (not on the
--- ground under an aircraft that sits low: the camera, kept clear of the
--- ground, would be in the fuselage).
-local GEAR = {
-    id = "gear", kind = "outside", close = true,
-    init = function(s, c)
-        local S = c.size
-        local gx, gy, gz, nose = main_gear(S, M.sign())
-        local sx = gx >= 0 and 1 or -1
-        local ty = gy * 0.55 -- halfway up the leg
-        -- (on the ground the camera is 0.8 m up, gy + 0.8 from the centre;
-        -- the belly is about 0.055 S below the centre, at the widest)
-        local low = c.agl < -gy + 2 and gy + 0.8 > -0.055 * S - 0.4
-        if low or math.random() < 0.65 then
-            local k = math.max(1, 4 / (0.24 * S)) -- (no closer than 4 m)
-            close_init(s, gx + sx * 0.1 * S * k, gy + 0.02 * S, gz + 0.22 * S * k, gx, ty, gz)
-        else
-            local ahead = nose and (gz + nose) / 2 or gz - 0.24 * S
-            close_init(s, sx * 0.03 * S, gy - 0.01 * S, ahead, gx, ty, gz)
-        end
-    end,
-    update = close_update,
-}
+local PARTS = {}
+local function part(id, spot, describe, can)
+    PARTS[#PARTS + 1] = {
+        id = id, spot = spot, kind = "outside", close = true, can = can,
+        init = function(s, c)
+            if frame_part(s, c, describe) then return end
+            s.def = SHOTS.hero -- (nowhere to see it from: the whole aircraft instead)
+            s.def.init(s, c)
+        end,
+        update = part_update,
+    }
+end
 
--- Behind the wing and out from the fuselage, above or below it, looking at
--- the inner flap.
-local WING = {
-    id = "wing", kind = "outside", close = true,
-    init = function(s, c)
-        local S = c.size
-        local side = M.sign()
-        local k = math.max(1, 6 / (0.32 * S)) -- (no closer than 6 m: wings sit high or low)
-        local tx, ty, tz = side * 0.2 * S, 0, 0.06 * S
-        if math.random() < 0.6 then
-            close_init(s, side * (0.2 + 0.13 * k) * S, 0.13 * S * k, tz + 0.26 * S * k, tx, ty, tz)
-        else
-            close_init(s, side * (0.2 + 0.1 * k) * S, -0.1 * S * k, tz + 0.24 * S * k, tx, ty, tz)
-        end
-    end,
-    update = close_update,
-}
+local function airborne(cond) return not cond.onground end
+local function gear_down(cond)
+    if cond.onground or not R.gear_down then return true end
+    local down = read_floats(R.gear_down, 3)
+    return math.max(down[0] or 0, down[1] or 0, down[2] or 0) > 0.5
+end
+-- one range of angles or the other
+local function either(a, b) return math.random() < 0.5 and a or b end
+-- (what's looked at is inside a body this wide: see through it to there)
+local function through(sh, w) return 1.15 * w + (sh.known and 0.2 or 0.6) end
 
--- At one of the engines: ahead of a propeller in the nose, ahead of and
--- outboard of an intake under a wing, alongside one at the tail.
-local ENGINE = {
-    id = "engine", kind = "outside", close = true,
-    init = function(s, c)
-        local S = c.size
-        local n = math.min(math.max(gi(R.num_engines, 1), 1), 16)
-        local x, y, z = engine_at(math.random(0, n - 1), S)
-        local out = abs(x) > 0.02 * S and (x > 0 and 1 or -1) or M.sign()
-        if abs(x) < 0.05 * S and z < 0 then
-            close_init(s, out * math.max(0.22 * S, 2.5), y + 0.03 * S, z - math.max(0.2 * S, 2.5), 0, y, z - 0.02 * S)
-        elseif z < 0.15 * S then
-            close_init(s, x + out * 0.1 * S, y - 0.01 * S, z - math.max(0.25 * S, 3), x, y, z - 0.04 * S)
-        else
-            close_init(s, x + out * math.max(0.2 * S, 3), y, z - 0.05 * S, x, y, z)
-        end
-    end,
-    update = close_update,
-}
+------ the nose, the windscreen
+part("nose", "profile", function(c, sh, side)
+    local z = sh.nose + M.rand(0.07, 0.12) * sh.len
+    local w, lo, hi = SHAPE.fuselage_at(sh, z)
+    return { x = side * 0.6 * w, y = (lo + hi) / 2, z = z, size = math.max(0.2 * sh.len, 2), az = { 50, 100 }, el = { -6, 14 },
+        go = { 0, 0, 1 }, follow = 0.5, keep = through(sh, 0.6 * w) }
+end)
+part("nose", "head-on", function(c, sh)
+    local z = sh.nose + 0.04 * sh.len
+    local w, lo, hi = SHAPE.fuselage_at(sh, z)
+    local full = SHAPE.fuselage_at(sh, sh.nose + 0.15 * sh.len)
+    return { x = 0, y = (lo + hi) / 2, z = z, size = math.max(3 * full, 2), az = { 8, 32 }, el = { -8, 8 },
+        go = { 1, 0, 0 }, follow = 0.25, keep = through(sh, w) + 0.04 * sh.len }
+end)
+part("nose", "windscreen", function(c, sh, side)
+    local e = CV.eye or { y = 0.05 * sh.len, z = sh.nose + 0.08 * sh.len }
+    local w = SHAPE.fuselage_at(sh, e.z)
+    return { x = side * 0.2 * w, y = e.y - 0.05, z = e.z - 0.6, size = math.max(2.6 * w, 1.8), az = { 20, 55 }, el = { 4, 22 },
+        go = { 0.8, 0.35, 0 }, follow = 0.35, keep = through(sh, w) + 0.6 }
+end)
+
+------ the wings: along the leading edge, the trailing edge, over the top, the tip
+part("wing", "leading edge", function(c, sh, side)
+    local x, y, z, chord, along = SHAPE.wing_at(sh, M.rand(0.35, 0.6))
+    return { x = side * x, y = y, z = z + 0.1 * chord, size = math.max(0.15 * sh.span, 2.2), az = { 10, 50 },
+        el = either({ 8, 26 }, { -14, -5 }), go = { side * along[1], along[2], along[3] }, follow = 0.65, keep = 0.4 + 0.15 * chord }
+end)
+part("wing", "flaps", function(c, sh, side)
+    local x, y, z, chord, along = SHAPE.wing_at(sh, M.rand(0.25, 0.5))
+    return { x = side * x, y = y, z = z + 0.92 * chord, size = math.max(0.16 * sh.span, 2.2), az = { 130, 165 },
+        el = either({ 10, 30 }, { -20, -8 }), go = { side * along[1], along[2], 0 }, follow = 0.6, keep = 0.4 + 0.15 * chord }
+end)
+part("wing", "over the wing", function(c, sh, side)
+    local x, y, z, chord = SHAPE.wing_at(sh, M.rand(0.45, 0.6))
+    return { x = side * x, y = y, z = z + 0.4 * chord, size = math.max(0.27 * sh.span, 3), az = { 150, 178 }, el = { 18, 32 },
+        go = { side, 0, 0 }, follow = 0.5, keep = 0.4 + 0.2 * chord }
+end)
+part("wing", "wingtip", function(c, sh, side)
+    local x, y, z, chord = SHAPE.wing_at(sh, 1)
+    return { x = side * x, y = y, z = z + 0.5 * chord, size = math.max(0.14 * sh.span, 2), az = either({ 25, 75 }, { 110, 155 }),
+        el = { -4, 22 }, go = { 0, 0, 1 }, follow = 0.4, keep = 0.5 + 0.3 * chord }
+end)
+
+------ an engine: the intake or propeller from ahead, along the side of it
+local function engine_for(c, sh)
+    local n = M.clamp(gi(R.num_engines, 1), 1, 16)
+    local x, y, z = engine_at(math.random(0, n - 1), c.size)
+    local z0, z1, w = SHAPE.nacelle_at(sh, x, y, z)
+    local side = abs(x) > 0.02 * c.size and (x > 0 and 1 or -1) or nil
+    if not z0 then
+        w = 0.028 * sh.len + 0.25
+        z0, z1 = z - 0.05 * sh.len, z + 0.06 * sh.len
+        if not side and z < 0 then z0, z1 = sh.nose, sh.nose + 0.18 * sh.len end -- in the nose
+    end
+    return x, y, z0, z1, w, side
+end
+part("engine", "intake", function(c, sh)
+    local x, y, z0, _, w, side = engine_for(c, sh)
+    return { x = x, y = y, z = z0 + 0.15 * w, side = side, size = math.max(3.4 * w, 2), az = { 10, 40 }, el = { -12, 14 },
+        go = { 1, 0, 0 }, follow = 0.2, keep = through(sh, w) }
+end)
+part("engine", "cowling", function(c, sh, side)
+    local x, y, z0, z1, w, own = engine_for(c, sh)
+    side = own or side
+    return { x = x + side * 0.7 * w, y = y, z = (z0 + z1) / 2, side = side, size = math.max(1.15 * (z1 - z0), 2), az = { 55, 115 },
+        el = { -6, 18 }, go = { 0, 0, 1 }, follow = 0.5, keep = through(sh, w) }
+end)
+
+------ the wheels, when they're out
+part("gear", "main gear", function(c, sh, side)
+    local x, y, z = main_gear(c.size, side)
+    return { x = x, y = 0.82 * y, z = z, size = M.clamp(1.8 * abs(y), 1.6, 7), az = either({ 15, 70 }, { 110, 160 }), el = { -3, 8 },
+        go = { 0, 0, 1 }, follow = 0.45, near = 1.8, keep = 0.35 * abs(y) + 0.4 }
+end, gear_down)
+part("gear", "nose gear", function(c, sh, side)
+    local _, y, _, nose = main_gear(c.size, side)
+    if not nose then return nil end
+    return { x = 0, y = 0.82 * y, z = nose, size = M.clamp(1.8 * abs(y), 1.6, 7), az = { 15, 65 }, el = { -3, 6 },
+        go = { 1, 0, 0 }, follow = 0.3, near = 1.8, keep = 0.35 * abs(y) + 0.4 }
+end, gear_down)
+
+------ the tail: up the fin, the tailplane, from right behind
+part("tail", "fin", function(c, sh)
+    local g = sh.fin
+    local up = g.y1 - g.y0
+    return { x = (g.x0 + g.x1) / 2, y = g.y0 + 0.5 * up, z = (g.z0 + g.z1) / 2 + 0.25 * (g.c0 + g.c1), size = math.max(1.9 * up, 2),
+        az = { 95, 150 }, el = { -14, 4 }, go = { 0, 1, -0.2 }, follow = 0.55, keep = 0.5 }
+end)
+part("tail", "tailplane", function(c, sh, side)
+    local g = sh.tailplane
+    return { x = side * M.lerp(abs(g.x0), abs(g.x1), 0.6), y = M.lerp(g.y0, g.y1, 0.6), z = M.lerp(g.z0, g.z1, 0.6) + 0.5 * M.lerp(g.c0, g.c1, 0.6),
+        size = math.max(1.3 * abs(g.x1 - g.x0), 1.8), az = { 125, 170 }, el = { 6, 26 }, go = { 1, 0, 0 }, follow = 0.4,
+        keep = 0.4 + 0.3 * g.c0 }
+end)
+part("tail", "from behind", function(c, sh)
+    local z = sh.nose + 0.92 * sh.len
+    local w, lo, hi = SHAPE.fuselage_at(sh, z)
+    return { x = 0, y = (lo + hi) / 2 + 0.03 * sh.len, z = z, size = math.max(0.3 * sh.len, 3), az = { 140, 175 }, el = { -8, 8 },
+        go = { 1, 0.15, 0 }, follow = 0.3, keep = through(sh, math.max(w, 0.05 * sh.len)) }
+end)
+
+------ along the fuselage: its side, its back, its belly
+part("side", "sweep", function(c, sh, side)
+    local z = sh.nose + M.rand(0.22, 0.6) * sh.len
+    local w, lo, hi = SHAPE.fuselage_at(sh, z)
+    return { x = side * 0.8 * w, y = (lo + hi) / 2 + 0.1 * (hi - lo), z = z, size = 0.26 * sh.len, near = 0.12 * sh.len,
+        az = either({ 50, 72 }, { 108, 130 }), el = { -2, 14 }, go = { 0, 0, 1 }, follow = 0.8, keep = through(sh, 0.5 * w) }
+end)
+part("side", "spine", function(c, sh)
+    local z = sh.nose + 0.3 * sh.len
+    local _, _, hi = SHAPE.fuselage_at(sh, z)
+    return { x = 0, y = hi, z = z, size = 0.38 * sh.len, az = { 6, 38 }, el = { 20, 36 }, go = { 0, 0.3, 1 }, follow = 0.55,
+        keep = 0.05 * sh.len + 0.5 }
+end)
+part("side", "belly", function(c, sh)
+    local z = sh.nose + M.rand(0.3, 0.5) * sh.len
+    local _, lo = SHAPE.fuselage_at(sh, z)
+    return { x = 0, y = lo, z = z, size = 0.34 * sh.len, az = either({ 20, 70 }, { 110, 160 }), el = { -55, -28 },
+        go = { 0, 0, 1 }, follow = 0.6, keep = 0.05 * sh.len + 0.5 }
+end, airborne)
 
 -- Behind and below, in a frame that turns with the aircraft's track, the
 -- camera level: in a turn, the bank shows against the horizon. It eases a
@@ -1273,32 +1829,11 @@ local BELOW = {
     end,
     update = function(s, c, t, out)
         s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, 0.5))
-        local a, e = rad(s.az + s.daz * (M.ease(t / s.duration) - 0.5)), rad(s.el)
+        local a, e = rad(s.az + s.daz * (M.steady(t / s.duration) - 0.5)), rad(s.el)
         local cx, cy, cz = yaw_point(c, s.hdg, sin(a) * cos(e) * s.d, sin(e) * s.d, cos(a) * cos(e) * s.d)
         cx, cy, cz = keep_clear(c, cx, cy, cz)
         aim(out, cx, cy, cz, c.x, c.y, c.z, 0, 1)
     end,
-}
-
--- The nose: ahead of it and to one side, looking back at the windscreen.
-local NOSE = {
-    id = "nose", kind = "outside", close = true,
-    init = function(s, c)
-        local S, e = c.size, CV.eye or { y = 0.05 * c.size, z = -0.4 * c.size }
-        local wz = e.z - 0.6 -- (the windscreen, a little ahead of the pilot's eyes)
-        close_init(s, M.sign() * math.max(0.12 * S, 2.5), e.y + 0.02 * S, wz - math.max(0.15 * S, 3), 0, e.y - 0.1, wz)
-    end,
-    update = close_update,
-}
-
--- The tail: beside and behind the fin, out past the tailplane, looking at it.
-local TAIL = {
-    id = "tail", kind = "outside", close = true,
-    init = function(s, c)
-        local S = c.size
-        close_init(s, M.sign() * math.max(0.28 * S, 3), 0.1 * S, 0.55 * S, 0, 0.12 * S, 0.42 * S)
-    end,
-    update = close_update,
 }
 
 -- A hero shot: close and low from a front three-quarter, easing in a little
@@ -1309,7 +1844,7 @@ local HERO = {
     init = function(s, c)
         ORBITING.init(s, c)
         local S = c.size
-        s.f, s.zoom = M.rand(0.6, 0.8), wide_lens() or 1
+        s.f, s.zoom = M.rand(0.65, 0.9), wide_lens() or 1
         s.d0 = math.max(framing_distance(S, s.f) * s.zoom, clearance(c) + 3) -- (nearer on a wide lens)
         s.wide = s.zoom < 1 and s.zoom or nil
         s.lead, s.dutch, s.bank, s.behind = 0.08 * S, 0, 0, false
@@ -1317,14 +1852,16 @@ local HERO = {
         if not s.light then
             local B = MOTION_RATE * s.pace * s.duration
             local side = M.sign()
-            s.az0, s.el0 = side * M.rand(115, 155), M.rand(-6, 4)
-            s.daz, s.del = -side * B * 0.8, M.rand(-0.1, 0.1) * B
+            s.az0, s.el0 = side * (s.def.rear and M.rand(25, 60) or M.rand(115, 155)), M.rand(-6, 4)
+            s.daz, s.del = (s.def.rear and side or -side) * B * 0.8, M.rand(-0.1, 0.1) * B
             s.kd = math.exp(-(B * 0.2) / 50)
             CV.last_az = s.az0 + s.daz / 2
         end
     end,
     update = ORBITING.update,
 }
+-- And from a rear one, among a showcase sequence.
+local HERO_REAR = setmetatable({ rear = true }, { __index = HERO })
 
 -- A crane reveal: from low and close, rising and pulling back.
 local CRANE = {
@@ -1359,7 +1896,7 @@ local DOLLY = {
     end,
     update = function(s, c, t, out)
         s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, 0.6))
-        local z = M.lerp(s.z0, s.z1, M.ease(t / s.duration))
+        local z = M.lerp(s.z0, s.z1, M.steady(t / s.duration))
         local cx, cy, cz = yaw_point(c, s.hdg, s.side * s.lat, s.up, z)
         local tx, ty, tz = yaw_point(c, s.hdg, 0, 0, z * 0.55)
         aim(out, cx, cy, cz, tx, ty, tz, 0, 1)
@@ -1375,7 +1912,7 @@ local WALKAROUND = {
         s.eye, s.hdg = M.rand(1.6, 1.8), c.psi
     end,
     update = function(s, c, t, out)
-        local a = rad(s.az0 + s.daz * M.ease(t / s.duration))
+        local a = rad(s.az0 + s.daz * M.steady(t / s.duration))
         local cx, _, cz = yaw_point(c, s.hdg, sin(a) * s.d, 0, cos(a) * s.d)
         aim(out, cx, (terrain_y(cx, c.y, cz) or c.y - c.agl) + s.eye, cz, c.x, c.y, c.z, 0, 1)
     end,
@@ -1410,7 +1947,7 @@ local CHASE = {
     end,
     update = function(s, c, t, out)
         s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, 0.4))
-        local cx, _, cz = yaw_point(c, s.hdg, s.lat, 0, M.lerp(s.aft0, s.aft1, M.ease(t / s.duration)))
+        local cx, _, cz = yaw_point(c, s.hdg, s.lat, 0, M.lerp(s.aft0, s.aft1, M.steady(t / s.duration)))
         aim(out, cx, (terrain_y(cx, c.y, cz) or c.y - c.agl) + s.h, cz, c.x, c.y, c.z, 0, 1)
     end,
 }
@@ -1430,7 +1967,7 @@ local FORMATION = {
         s.hdg = M.approach_angle(s.hdg, c.track, M.smooth(c.dt, s.tau))
         local w = 2 * math.pi * t / s.period
         local d = s.d * (1 + 0.02 * sin(w + s.ph))
-        local a, e = rad(s.az + s.daz * M.ease(t / s.duration)), rad(s.el)
+        local a, e = rad(s.az + s.daz * M.steady(t / s.duration)), rad(s.el)
         local bob = 0.02 * c.size * sin(w * 0.77 + s.ph * 1.3)
         local cx, cy, cz = yaw_point(c, s.hdg, sin(a) * cos(e) * d, sin(e) * d + bob, cos(a) * cos(e) * d)
         cx, cy, cz = keep_clear(c, cx, cy, cz)
@@ -1562,8 +2099,8 @@ local SPOTTER = {
     update = spotter_update,
 }
 
--- A showcase reel: picked like a shot, played as quick close-ups cut together
--- and a hero shot (see next_shot).
+-- A showcase sequence: picked like a shot, played as one after another (see
+-- make_reel).
 local REEL = { id = "reel", kind = "outside", reel = true }
 
 -- Each kind with how much it comes up parked, taxiing, on the runway, low
@@ -1586,19 +2123,12 @@ SHOTS = {
         MIX(FORMATION, 0, 0, 0, 0, 0.6),
         MIX(SPOTTER, 0, 0.4, 0.45, 0.45, 0, 1.2),
     },
-    showcase = {
-        MIX(REEL, 0.35, 0.35, 0.3, 0.35, 0.35),
-        MIX(HERO, 0.25, 0.25, 0.25, 0.25, 0.25, 1.2),
-        MIX(CRANE, 0.15, 0.1, 0.1, 0.15, 0.15),
-        MIX(DOLLY, 0.25, 0.25, 0.2, 0.25, 0.25, 1.2),
-        MIX(NOSE, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
-        MIX(TAIL, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
-        MIX(GEAR, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
-        MIX(WING, 0.06, 0.06, 0.06, 0.06, 0.06, 1.5),
-        MIX(ENGINE, 0.08, 0.06, 0.06, 0.06, 0.06, 1.5),
-    },
-    details = { NOSE, TAIL, GEAR, WING, ENGINE }, -- (for reels)
-    hero = HERO,
+    showcase = REEL,
+    parts = PARTS,
+    whole = { HERO_REAR, CRANE, DOLLY }, -- (the whole aircraft, among them)
+    hero = HERO,                         -- (and to end on)
+    -- how many shots a sequence has, by what the aircraft is doing
+    length = { parked = 12, taxi = 6, roll = 4, low = 6, cruise = 8 },
 }
 end
 
@@ -1659,8 +2189,9 @@ local COCKPIT = {
 -- is, so its auto-focus misses the aircraft in outside shots. While one runs,
 -- the script pauses that auto-focus and sets the focus distance itself, to
 -- the distance from its camera to the aircraft, then puts both back. The
--- settings are found by name when the script loads (from X-Plane's list of
--- datarefs) and listed in X-Plane's Log.txt.
+-- settings are looked for by name when the script loads (in X-Plane's list of
+-- datarefs), and Log.txt says what was found. X-Plane 12's list as of early
+-- 2025 has none, and then this does nothing.
 ------------------------------------------------------------------------------
 
 local FOCUS = { dist = nil, auto = nil, held = false }
@@ -1800,13 +2331,25 @@ end
 -- the aircraft, for the next shot to start not far from it).
 function glide_start(from)
     local f = glide_terms(from.x, from.y, from.z, from.heading, from.pitch, from.ax, from.ay, from.az, from.track)
-    return { from = from, t0 = now(), az = f.az, el = f.el }
+    return { from = from, t0 = now(), az = f.az, el = f.el, v_az = from.v_az or 0, v_el = from.v_el or 0, v_d = from.v_d or 0 }
 end
 
--- Where the camera was drawn, to glide from.
+-- Where the camera was drawn, to glide from, and how it was moving round the
+-- aircraft (degrees a second, and in or out).
 function remember_camera(c)
     local l = CV.last_cam or {}
     CV.last_cam = l
+    local o = cam_out
+    local g, prev = glide_terms(o.x, o.y, o.z, o.heading, o.pitch, c.x, c.y, c.z, c.track), l.terms
+    if prev and l.shot == CV.shot and c.dt > 0 then
+        local k = M.smooth(c.dt, 0.15)
+        l.v_az = l.v_az + (M.clamp(M.wrap180(g.az - prev.az) / c.dt, -8, 8) - l.v_az) * k
+        l.v_el = l.v_el + (M.clamp((g.el - prev.el) / c.dt, -8, 8) - l.v_el) * k
+        l.v_d = l.v_d + (M.clamp(math.log(g.d / prev.d) / c.dt, -0.15, 0.15) - l.v_d) * k
+    elseif not prev or l.shot ~= CV.shot then
+        l.v_az, l.v_el, l.v_d = 0, 0, 0
+    end
+    l.terms, l.shot = g, CV.shot
     l.x, l.y, l.z, l.heading, l.pitch = cam_out.x, cam_out.y, cam_out.z, cam_out.heading, cam_out.pitch
     l.roll, l.zoom, l.ax, l.ay, l.az, l.track, l.t = cam_out.roll, cam_out.zoom, c.x, c.y, c.z, c.track, now()
 end
@@ -1821,7 +2364,8 @@ function glide_camera(s, c, t)
         g.f = glide_terms(f.x, f.y, f.z, f.heading, f.pitch, f.ax, f.ay, f.az, f.track)
         g.roll, g.zoom = f.roll, f.zoom
         -- how far it flies: round (at its widest) and up or down
-        local round = abs(M.wrap180(to.az - g.f.az)) * math.max(cos(rad(g.f.el)), cos(rad(to.el)))
+        g.way = M.wrap180(to.az - g.f.az)
+        local round = abs(g.way) * math.max(cos(rad(g.f.el)), cos(rad(to.el)))
         local path = sqrt(round * round + (to.el - g.f.el) ^ 2)
         local ratio = math.max(g.f.d / to.d, to.d / g.f.d)
         g.dur = math.max(GLIDE_MIN, path / (GLIDE_RATE * s.pace))
@@ -1855,8 +2399,14 @@ function glide_camera(s, c, t)
     end
     k = M.ease(k)
     local f = g.f
-    local d = math.exp(M.lerp(math.log(f.d), math.log(to.d), k))
-    local a, e = rad(f.az + M.wrap180(to.az - f.az) * k), rad(M.lerp(f.el, to.el, k))
+    -- (the movement the last shot had dies away, rather than stopping dead)
+    local on = 0.6 * (1 - math.exp((g.t0 - t) / 0.6))
+    local faz, fel = f.az + g.v_az * on, f.el + g.v_el * on
+    local d = math.exp(M.lerp(math.log(f.d) + g.v_d * on, math.log(to.d), k))
+    -- (on round the way it set off, though the new shot's camera may drift past
+    -- the far side, where the other way round becomes the shorter)
+    g.way = g.way + M.wrap180(to.az - faz - g.way)
+    local a, e = rad(faz + g.way * k), rad(M.lerp(fel, to.el, k))
     local cx, cy, cz = yaw_point(c, c.track, sin(a) * cos(e) * d, sin(e) * d, cos(a) * cos(e) * d)
     cx, cy, cz = keep_clear(c, cx, cy, cz)
     aim(o, cx, cy, cz, c.x, c.y, c.z, g.roll + M.wrap180(o.roll - g.roll) * k,
@@ -1890,6 +2440,7 @@ local function read_aircraft(c)
     c.agl = gf(R.agl, 100)
     c.track = c.gs > 3 and deg(atan2(c.vx, -c.vz)) or c.psi
     c.size = CV.size
+    c.shape = SHAPE.current()
     c.onground = on_ground(c.agl)
 end
 
@@ -1919,11 +2470,19 @@ local function camera_func(pos, losing)
     end
     s.def.update(s, c, t_now - s.t0, cam_out)
     if CV.glide then glide_camera(s, c, t_now) end
+    -- whatever the shot, never from inside the fuselage: out to the side of it
+    do
+        local x, y, z = M.world_to_body(cam_out.x - c.x, cam_out.y - c.y, cam_out.z - c.z, c.psi, c.the, c.phi)
+        local out = SHAPE.outside_x(c.shape, x, y, z)
+        if out then cam_out.x, cam_out.y, cam_out.z = body_point(c, out, y, z) end
+    end
     -- terrain in the way: once it has hidden the aircraft for a moment, the
     -- shot is cut short (in the tick)
     if t_now - (s.view_t or -1) >= 0.2 then
         s.view_t = t_now
         local tx, ty, tz = s.aim_x or c.x, s.aim_y or aircraft_top(c), s.aim_z or c.z
+        -- (a wheel is right at the ground: that's not the ground hiding it)
+        if s.aim_y then ty = math.max(ty, (terrain_y(tx, ty, tz) or ty - 1) + 0.4) end
         if terrain_blocks(cam_out.x, cam_out.y, cam_out.z, tx, ty, tz) then
             s.hidden_t = s.hidden_t or t_now
             if t_now - s.hidden_t >= 0.6 then s.hidden = true end
@@ -2206,17 +2765,41 @@ local function pick_kind(family, cond)
     end
 end
 
--- Which kind of outside shot to generate next: showing off the aircraft
--- (the Showcase share of the time) or suited to what it's doing.
+-- Shot lengths, in seconds: a flight shot's range for now (quicker cuts on
+-- takeoff and landing, longer shots in the calm), and a showcase shot's.
+local PART_TIME = { 4.9, 6.1 }
+local function shot_range()
+    local lo, hi = settings.shot_min, settings.shot_max
+    local mid = (lo + hi) / 2
+    if CV.phase == "roll" or CV.phase == "low" then return lo, mid end
+    return mid, hi
+end
+
+-- The chances of a cockpit shot, a showcase sequence and a flight shot next.
+-- The settings are shares of the time, and a sequence lasts as long as
+-- several shots, so it comes up that much less often.
+local function chances(phase)
+    local lo, hi = shot_range()
+    local one = (lo + hi) / 2
+    local sequence = (SHOTS.length[phase] or 6) * math.min((PART_TIME[1] + PART_TIME[2]) / 2, settings.shot_max)
+    local inside = settings.mode == "mixed" and settings.cockpit_share / 100 or 0
+    local show = XP.camera_ok and settings.showcase_share / 100 or 0
+    local a, b, c = inside / one, (1 - inside) * show / sequence, (1 - inside) * (1 - show) / one
+    local sum = a + b + c
+    return a / sum, b / sum, c / sum
+end
+
+-- Which kind of outside shot to generate next: a sequence showing off the
+-- aircraft, or a shot suited to what it's doing.
 local function pick_outside(cond)
     if not XP.camera_ok then return pick_from(BUILTIN_SHOTS, cond) end
     if CV.prefer_close then
         CV.prefer_close = false
         return MOUNTED -- terrain hid the last one: a camera close to the aircraft
     end
-    local showcase = math.random(100) <= settings.showcase_share
-    return pick_kind(showcase and SHOTS.showcase or SHOTS.flight, cond)
-        or pick_kind(showcase and SHOTS.flight or SHOTS.showcase, cond) or ORBITING
+    local _, showcase, flight = chances(cond.phase)
+    if math.random() * (showcase + flight) < showcase then return SHOTS.showcase end
+    return pick_kind(SHOTS.flight, cond) or ORBITING
 end
 
 local function pick_shot()
@@ -2227,9 +2810,7 @@ local function pick_shot()
         CV.first_shot = false
         if XP.camera_ok and settings.mode ~= "cockpit" then return REVEAL end -- open with a reveal
     end
-    if settings.mode == "cockpit" or (settings.mode == "mixed" and math.random(100) <= settings.cockpit_share) then
-        return COCKPIT
-    end
+    if settings.mode == "cockpit" or math.random() < (chances(cond.phase)) then return COCKPIT end
     return pick_outside(cond)
 end
 
@@ -2266,12 +2847,8 @@ end
 
 local function begin_shot(def, duration)
     CV.glide = nil
-    -- quicker cuts on takeoff and landing, longer shots in the calm
-    local lo, hi = settings.shot_min, settings.shot_max
-    local mid = (lo + hi) / 2
-    local busy = CV.phase == "roll" or CV.phase == "low"
     local s = {
-        def = def, t0 = now(), duration = duration or (busy and M.rand(lo, mid) or M.rand(mid, hi)),
+        def = def, t0 = now(), duration = duration or M.rand(shot_range()),
         pace = settings.camera_pace, pan = settings.pan_pace, inited = false,
     }
     CV.view_target = nil
@@ -2308,24 +2885,46 @@ local function cut_to(def)
     begin_shot(def.reel and SHOTS.hero or def)
 end
 
--- A showcase reel: three quick close-ups, cut together, and a hero shot
--- (as long as any other shot) to end on.
+-- A showcase sequence, for what the aircraft is doing: part shots, one of the
+-- whole aircraft halfway through a long one, and a hero shot to end on. The
+-- parts are dealt from a shuffled pack, dealt again once it runs out, so
+-- every one comes round, and never the same part of the aircraft twice
+-- running.
 local function make_reel()
-    local pool, reel = {}, {}
-    for i, d in ipairs(SHOTS.details) do pool[i] = d end
-    for i = 1, 3 do
-        local j = math.random(i, #pool)
-        pool[i], pool[j] = pool[j], pool[i]
-        reel[i] = { def = pool[i], dur = M.rand(3, 4.5) }
+    local cond = conditions()
+    local n = SHOTS.length[cond.phase] or 6
+    local reel = { phase = cond.phase }
+    local function deal(last)
+        for round = 1, 2 do
+            CV.pack = CV.pack or {}
+            for i, d in ipairs(CV.pack) do
+                if d.id ~= last and (not d.can or d.can(cond)) then return table.remove(CV.pack, i) end
+            end
+            local pack = {}
+            for i, d in ipairs(SHOTS.parts) do pack[i] = d end
+            for i = #pack, 2, -1 do
+                local j = math.random(i)
+                pack[i], pack[j] = pack[j], pack[i]
+            end
+            CV.pack = pack
+        end
+        return SHOTS.hero
     end
-    reel[4] = { def = SHOTS.hero }
+    local last = nil
+    for i = 1, n - 1 do
+        local def = (n >= 8 and i == math.ceil(n / 2)) and SHOTS.whole[math.random(#SHOTS.whole)] or deal(last)
+        last = def.id
+        reel[i] = { def = def, dur = math.min(M.rand(PART_TIME[1], PART_TIME[2]), settings.shot_max) }
+    end
+    reel[n] = { def = SHOTS.hero, dur = math.min(M.rand(6, 7.5), settings.shot_max) }
     return reel
 end
 
 local function next_shot(force_fade)
-    -- the next shot of a reel under way: a hard cut, as showcases go
+    -- the next shot of a sequence under way: a straight cut. (A sequence stops
+    -- there if the aircraft has moved on to something else.)
     local reel = CV.reel
-    if reel and reel[1] and not force_fade and settings.mode ~= "cockpit" and not cloud_keeps_inside() then
+    if reel and reel[1] and not force_fade and settings.mode ~= "cockpit" and reel.phase == CV.phase and not cloud_keeps_inside() then
         local item = table.remove(reel, 1)
         CV.trans, CV.fade = nil, 0
         begin_shot(item.def, item.dur)
@@ -3336,7 +3935,7 @@ local function tab_camera()
         mark_dirty()
     end
     imgui.EndDisabled()
-    note("Raise it if cameras clip this aircraft. It's kept for this aircraft.")
+    note("Its length or wingspan, whichever is longer. Raise it for cameras further off. It's kept for this aircraft.")
 
     section("PICTURE")
     checkbox("Letterbox bars", "letterbox")
@@ -3355,8 +3954,8 @@ local function tab_shots()
     imgui.EndDisabled()
     changed, v = slider_row("Showcase", "showcase_share", settings.showcase_share, 0, 100, "%d%%", true)
     if changed then settings.showcase_share = v; mark_dirty() end
-    note("Outside shots that show off the aircraft, as Forza Horizon does: reels of close-ups ending on a hero "
-        .. "shot, reveals, sweeps along it. The rest suit what it's doing: a walkaround parked, a follow car "
+    note("How much of the time outside goes on showing off the aircraft: quick shots of its parts, one after "
+        .. "another, ending on a hero shot. The rest suits what it's doing: a walkaround parked, a follow car "
         .. "taxiing, a chase car on the runway, departures, approaches, formation in cruise, a spotter.")
     checkbox("Wide-angle close-ups", "wide_angle")
     imgui.SameLine()
@@ -3373,7 +3972,7 @@ local function tab_shots()
         settings.shot_min = math.min(settings.shot_min, v)
         mark_dirty()
     end
-    note("Shots are quicker on takeoff and landing, and longer in cruise.")
+    note("Shots are quicker on takeoff and landing, and longer in cruise. Showcase shots last about 5 or 6 s.")
     imgui.Spacing()
     checkbox("Glide between some shots", "glide")
     muted_text("Now and then the camera flies from one outside shot to the next instead of cutting, as fast as the "

@@ -165,7 +165,7 @@ end
 
 -- view commands change view_type like X-Plane would
 local VIEWS = { ["sim/view/chase"] = 1017, ["sim/view/circle"] = 1018, ["sim/view/still_spot"] = 1031,
-    ["sim/view/linear_spot"] = 1032, ["sim/view/3d_cockpit_cmnd_look_forward"] = 1026 }
+    ["sim/view/linear_spot"] = 1032, ["sim/view/3d_cockpit_cmnd_look"] = 1026 }
 local command_log = {}
 local held_commands = {}
 function command_begin(c) table.insert(command_log, "begin " .. c) held_commands[c] = true end
@@ -229,6 +229,9 @@ end
 set_f("sim/operation/misc/frame_rate_period", 1 / 30)
 set_i("sim/graphics/view/view_type", 1026)
 set_i("sim/cockpit2/autopilot/servos_on", 1) -- the autopilot flying, so auto-start may start
+-- half the A320's width and length, as X-Plane gives them (the length with a little added)
+set_f("sim/aircraft/view/acf_size_x", 17.9)
+set_f("sim/aircraft/view/acf_size_z", 19.6)
 push_aircraft()
 
 -- settings from when the script was called cinematic_view.lua
@@ -325,7 +328,7 @@ local stats = { shots = {}, cam_frames = 0, cockpit_frames = 0, min_dist = 1e9, 
     overzoom = 0, cockpit_all = 0, head_moved = false, glides = 0, glide_rate = 0, glide_over = 0, glide_jump = 0 }
 -- the camera last frame, for following glides
 local glide_prev = {}
-local S_expected = 0.9 * 78000 ^ (1 / 3)
+local S_expected = 2 * 19.6 * 0.95
 -- generated shots, as they start
 local orbiting_shots, cockpit_shots = {}, {}
 -- how fast the picture moves, per kind of shot, only while `measuring`
@@ -557,7 +560,7 @@ end
 check(stats.below_ground == 0, "camera never below ground")
 local view_commands = {}
 for _, c in ipairs(command_log) do if c:find("^sim/view/") then view_commands[c] = (view_commands[c] or 0) + 1 end end
-check(not view_commands["sim/view/3d_cockpit_cmnd_look_forward"], "the cockpit view is set directly, not with its command")
+check(not view_commands["sim/view/3d_cockpit_cmnd_look"], "the cockpit view is set directly, not with its command")
 for c, count in pairs(view_commands) do check(count == 1, c .. " used once, to learn its view number, then set directly: " .. count) end
 if mode == "ffi" then
     seconds(2)
@@ -664,35 +667,24 @@ tap(0x41)
 seconds(1)
 check(not CVt.active, "and a key ends it")
 
--- 10b. close shots (gear, wing, engine) and the one from below come up like
--- any other shot, and nothing the aircraft does cuts to them
+-- 10b. part shots (the nose, a wing, an engine...) and the one from below come
+-- up like any other shot, and nothing the aircraft does cuts to them
 if lib then
     local tick_fn = upvalue(ForzaViews_tick, "fn")
     local Mt, cut_to = upvalue(tick_fn, "M"), upvalue(tick_fn, "cut_to")
     local pick_outside = upvalue(upvalue(upvalue(tick_fn, "next_shot"), "pick_shot"), "pick_outside")
     local kinds = {}
     local SH = upvalue(pick_outside, "SHOTS")
-    for _, family in ipairs({ SH.flight, SH.showcase }) do
-        for _, m in ipairs(family) do kinds[m.def.id] = m.def end
+    for _, m in ipairs(SH.flight) do kinds[m.def.id] = m.def end
+    for _, d in ipairs(SH.whole) do if not d.rear then kinds[d.id] = d end end
+    kinds.hero = SH.hero
+    local parts, part_ids = {}, {}
+    for _, d in ipairs(SH.parts) do
+        parts[d.id .. "/" .. d.spot] = d
+        part_ids[d.id] = (part_ids[d.id] or 0) + 1
     end
-    check(kinds.gear and kinds.wing and kinds.engine and kinds.below, "gear, wing, engine and below shots are in the list")
-    -- how often each comes up, by what the aircraft is doing
-    local function share(phase, gs)
-        CVt.recent, CVt.prefer_close = {}, false
-        local n = {}
-        for _ = 1, 3000 do
-            local id = pick_outside({ phase = phase, gs = gs, agl = 3000, vy = 0, paused = false }).id
-            n[id] = (n[id] or 0) + 1
-        end
-        return function(id) return (n[id] or 0) / 3000 end
-    end
-    local cruise, parked = share("cruise", 120), share("parked", 0)
-    print(string.format("  in cruise: gear %.3f, wing %.3f, engine %.3f, below %.3f; parked: gear %.3f, wing %.3f, engine %.3f, below %.3f",
-        cruise("gear"), cruise("wing"), cruise("engine"), cruise("below"), parked("gear"), parked("wing"), parked("engine"), parked("below")))
-    check(cruise("gear") > 0.008 and cruise("wing") > 0.008 and cruise("engine") > 0.008 and cruise("below") > 0.025,
-        "in the air, all of them come up")
-    check(parked("gear") > 0.008 and parked("wing") > 0.008 and parked("engine") > 0.008 and parked("below") == 0,
-        "on the ground too, apart from the one from below")
+    check(kinds.below and #SH.parts >= 13 and part_ids.nose and part_ids.wing and part_ids.engine and part_ids.gear
+        and part_ids.tail and part_ids.side, "at least 13 part shots, of the nose, wings, engines, gear, tail and fuselage, and the one from below")
 
     local function world(x, y, z)
         local wx, wy, wz = Mt.body_to_world(x, y, z, ac.psi, ac.the, ac.phi)
@@ -706,36 +698,32 @@ if lib then
         local d = dist3(px, py, pz, cam.x, cam.y, cam.z)
         return math.deg(math.acos(math.max(-1, math.min(1, ((px - cam.x) * fx + (py - cam.y) * fy + (pz - cam.z) * fz) / d))))
     end
-    -- cuts to a shot of this kind and measures the worst of measure() over 3 s of it
-    local function try(id, measure)
-        cut_to(kinds[id])
-        local worst = {}
+    -- cuts to a shot and measures the worst of measure() over 3 s of it
+    local function try(def, measure)
+        cut_to(def)
+        local worst = { n = 0 }
         for _ = 1, 30 * 3 do
             frame(1 / 30)
-            if CVt.shot and CVt.shot.def.id == id and lib.mock_camera_controlled() ~= 0 then
+            if CVt.shot and CVt.shot.def == def and lib.mock_camera_controlled() ~= 0 then
+                worst.n = worst.n + 1
                 for k, v in pairs(measure(CVt.shot)) do worst[k] = math.max(worst[k] or -1e9, v) end
             end
         end
         return worst
     end
     local S = CVt.size
-    local function gear(sh)
-        local lx, ly, lz = world(-3.8, -3.6, 1.2)
-        local rx, ry, rz = world(3.8, -3.6, 1.2)
-        return { dist = dist3(cam.x, cam.y, cam.z, sh.aim_x, sh.aim_y, sh.aim_z), off = off_centre(sh.aim_x, sh.aim_y, sh.aim_z),
-            leg = math.min(dist3(sh.aim_x, sh.aim_y, sh.aim_z, lx, ly, lz), dist3(sh.aim_x, sh.aim_y, sh.aim_z, rx, ry, rz)), low = -cam.y }
+    -- how far what it looks at is from the nearest of a part's places
+    local function nearest(sh, places)
+        local best = 1e9
+        for _, q in ipairs(places) do best = math.min(best, dist3(sh.aim_x, sh.aim_y, sh.aim_z, world(q[1], q[2], q[3]))) end
+        return best
     end
-    local function wing(sh)
-        local lx, ly, lz = world(-0.2 * S, 0, 0.06 * S)
-        local rx, ry, rz = world(0.2 * S, 0, 0.06 * S)
-        return { dist = dist3(cam.x, cam.y, cam.z, sh.aim_x, sh.aim_y, sh.aim_z), off = off_centre(sh.aim_x, sh.aim_y, sh.aim_z),
-            flap = math.min(dist3(sh.aim_x, sh.aim_y, sh.aim_z, lx, ly, lz), dist3(sh.aim_x, sh.aim_y, sh.aim_z, rx, ry, rz)) }
-    end
-    local function engine(sh)
-        local lx, ly, lz = world(-5.75, -2.2, -3.0)
-        local rx, ry, rz = world(5.75, -2.2, -3.0)
-        return { off = off_centre(sh.aim_x, sh.aim_y, sh.aim_z), low = -cam.y,
-            at = math.min(dist3(sh.aim_x, sh.aim_y, sh.aim_z, lx, ly, lz), dist3(sh.aim_x, sh.aim_y, sh.aim_z, rx, ry, rz)) }
+    local LEGS, ENGINES = { { -3.8, -3.6, 1.2 }, { 3.8, -3.6, 1.2 }, { 0, -3.6, -11.5 } }, { { -5.75, -2.2, -3 }, { 5.75, -2.2, -3 } }
+    local function part_measure(places)
+        return function(sh)
+            return { dist = dist3(cam.x, cam.y, cam.z, sh.aim_x, sh.aim_y, sh.aim_z), off = off_centre(sh.aim_x, sh.aim_y, sh.aim_z),
+                at = places and nearest(sh, places) or 0, low = -cam.y }
+        end
     end
     local function below()
         local fx, fz = math.sin(math.rad(90)), -math.cos(math.rad(90)) -- along the track
@@ -748,24 +736,62 @@ if lib then
     set_mode("outside")
     command("toggle")
     seconds(3)
+    for name, def in pairs(parts) do
+        local places = def.id == "gear" and LEGS or def.id == "engine" and ENGINES or nil
+        for _ = 1, 3 do
+            local w = try(def, part_measure(places))
+            check(w.n > 80 and (w.off or 1e9) < 1 and w.dist < 1.1 * S, name .. " shot: close, looking at it: "
+                .. string.format("%d frames, %.2f deg off, %.1f m", w.n, w.off or -1, w.dist or -1))
+            check(w.at < (places == ENGINES and 5 or 3), name .. " shot: at the right part: " .. w.at .. " m from it")
+        end
+    end
     for _ = 1, 3 do
-        local g = try("gear", gear)
-        check((g.dist or 1e9) < 0.4 * S and (g.off or 1e9) < 1 and (g.leg or 1e9) < 0.12 * S, "gear shot: close by a main gear leg, looking at it")
-        local w = try("wing", wing)
-        check((w.dist or 1e9) < 0.5 * S and (w.off or 1e9) < 1 and (w.flap or 1e9) < 2.5, "wing shot: close to an inner flap, looking at it")
-        local e = try("engine", engine)
-        check((e.off or 1e9) < 1 and (e.at or 1e9) < 3, "engine shot: at one of the engines, looking at it")
-        local b = try("below", below)
+        local b = try(kinds.below, below)
         check((b.ahead or 1) < 0 and (b.above or 1) < -1, "below shot: from behind and below")
         check((b.roll or 1) < 0.01 and (b.off or 1e9) < 1, "below shot: the camera level, the aircraft in the middle, banked")
+    end
+    -- the camera and what it looks at both glide along the airframe, already
+    -- moving at the cut and still moving at the end; held, they come to rest
+    do
+        local begin_shot = upvalue(cut_to, "begin_shot")
+        local function body_of(x, y, z)
+            local v = { x - ac.x, y - ac.y, z - ac.z }
+            local out = {}
+            for i, e in ipairs({ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }) do
+                local ex, ey, ez = Mt.body_to_world(e[1], e[2], e[3], ac.psi, ac.the, ac.phi)
+                out[i] = v[1] * ex + v[2] * ey + v[3] * ez
+            end
+            return out
+        end
+        local function moved(a, b) return dist3(a[1], a[2], a[3], b[1], b[2], b[3]) end
+        for name, def in pairs(parts) do
+            CVt.trans, CVt.reel = nil, nil
+            begin_shot(def, 5.5)
+            CVt.hold = true
+            local sh, cams, aims = CVt.shot, {}, {}
+            for i = 1, 30 * 20 do
+                frame(1 / 30)
+                cams[i], aims[i] = body_of(cam.x, cam.y, cam.z), body_of(sh.aim_x, sh.aim_y, sh.aim_z)
+            end
+            CVt.hold = false
+            -- (over a second each, the first starting two frames after the cut)
+            local first, middle, last = moved(cams[2], cams[32]), moved(cams[65], cams[95]), moved(cams[130], cams[160])
+            check(sh.def == def and moved(cams[2], cams[160]) > 0.25 and moved(aims[2], aims[160]) > 0.04, string.format(
+                "%s shot: both the camera (%.2f m) and what it looks at (%.2f m) glide", name, moved(cams[2], cams[160]), moved(aims[2], aims[160])))
+            check(math.abs(first / middle - 1) < 0.1 and math.abs(last / middle - 1) < 0.1, string.format(
+                "%s shot: at a steady speed from cut to cut (%.2f, %.2f, %.2f m/s)", name, first, middle, last))
+            check(moved(cams[560], cams[600]) < 0.02 * moved(cams[2], cams[160]), name .. " shot: held, it comes to rest")
+            -- the camera speed setting's limit: how far it goes round what it looks at
+            local d = dist3(cams[80][1], cams[80][2], cams[80][3], aims[80][1], aims[80][2], aims[80][3])
+            check(math.deg(middle / d) <= 5 * sh.pace * 1.25 * 1.15, name .. " shot: within the camera speed: " .. math.deg(middle / d))
+        end
     end
     -- parked
     ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.onground = 2.5, 2.5, 0, 0, 0, 0, 0, true
     seconds(2)
-    for _ = 1, 3 do
-        local g = try("gear", gear)
-        local e = try("engine", engine)
-        check((g.low or 1e9) <= -0.79 and (e.low or 1e9) <= -0.79, "close cameras stay above the ground")
+    for name, def in pairs(parts) do
+        local w = try(def, part_measure())
+        check(w.n == 0 or w.low <= -0.79, name .. " shot: the camera stays above the ground")
     end
 
     -- the gear and flaps moving, a steep turn, an engine starting: none cuts the shot short
@@ -848,7 +874,8 @@ if lib then
     end
     command("toggle")
     local outside_frames, hidden_frames, hidden_run, hidden_worst, ridge_trackside = 0, 0, 0, 0, 0
-    for _ = 1, 30 * 360 do
+    for i = 1, 30 * 1800 do
+        if i > 30 * 360 and ridge_trackside > 0 then break end -- (on until a trackside camera has come up)
         frame(1 / 30)
         if lib.mock_camera_controlled() ~= 0 and CVt.shot and CVt.shot.def.kind == "outside" then
             outside_frames = outside_frames + 1
@@ -1038,9 +1065,50 @@ if lib then
     toggle_option("Fades") -- (off: outside shots follow straight on from each other)
     set_mode("outside")
     local glides_before = stats.glides
+    local all_settings = upvalue(upvalue(upvalue(ForzaViews_build_settings, "fn"), "header"), "settings")
+    all_settings.showcase_share = 0 -- (showcase sequences are cut, never glided through)
     command("toggle")
     seconds(800)
     command("toggle")
+    all_settings.showcase_share = 50
+    -- half way round the aircraft, the new shot's camera drifting past the far
+    -- side from where the glide set off: on the way it was going, no leap back
+    do
+        local next_shot = upvalue(upvalue(ForzaViews_tick, "fn"), "next_shot")
+        local begin, start_glide, Mt = upvalue(next_shot, "begin_shot"), upvalue(next_shot, "glide_start"), upvalue(upvalue(ForzaViews_tick, "fn"), "M")
+        local function circling(from, rate)
+            -- (not to be counted among the script's own)
+            return { id = "orbiting", kind = "outside", init = function(s) s.counted = true end, update = function(s, c, t, out)
+                local a = math.rad(from + rate * t)
+                out.x, out.y, out.z, out.roll, out.zoom = c.x + 100 * math.sin(a), c.y + 5, c.z + 100 * math.cos(a), 0, 1
+                out.heading, out.pitch = Mt.look_at(out.x, out.y, out.z, c.x, c.y, c.z)
+            end }
+        end
+        all_settings.camera_pace = 2
+        ac.vx, ac.vz, ac.psi, ac.phi = 0, 0, 0, 0
+        command("toggle")
+        for _, way in ipairs({ 1, -1 }) do
+            seconds(0.5)
+            CVt.trans, CVt.reel, CVt.glide = nil, nil, nil
+            begin(circling(0, 0), 60)
+            seconds(1)
+            begin(circling(way * 174, way * 6), 60)
+            CVt.glide = start_glide(CVt.last_cam)
+            local last, worst, went, flying = 0, 0, 0, 0
+            for _ = 1, 30 * 4 do
+                frame(1 / 30)
+                if CVt.glide and CVt.glide.dur then flying = flying + 1 end
+                local az = math.deg(math.atan2(cam.x - ac.x, cam.z - ac.z))
+                local step = (az - last + 540) % 360 - 180
+                worst, went, last = math.max(worst, math.abs(step)), went + step, az
+            end
+            check(flying > 30 and worst < 8 and math.abs(went - way * 198) < 3,
+                string.format("a glide half way round keeps going the way it set off (%d frames, %.0f degrees at most in one, %.0f in all)", flying, worst, went))
+        end
+        command("toggle")
+        all_settings.camera_pace = 0.5
+        ac.vx, ac.psi = 120, 90
+    end
     print(string.format("  glides: %d in 800 s of outside shots; fastest %.2f of the glide pace, largest in-or-out step %.3f",
         stats.glides - glides_before, stats.glide_rate, stats.glide_jump))
     check(stats.glides - glides_before >= 3, "glides happen between outside shots: " .. (stats.glides - glides_before))
@@ -1056,35 +1124,46 @@ if lib then
 
     -- 10j. two families: shots showing off the aircraft, and shots suited to what it's doing
     do
-    local in_showcase = {}
-    for _, m in ipairs(SH.showcase) do in_showcase[m.def.id] = true end
+    -- how often each kind of outside shot comes up, and the showcase's share of the time
+    local make_reel = upvalue(upvalue(tick_fn, "next_shot"), "make_reel")
+    local function reel_time(reel)
+        local t = 0
+        for _, item in ipairs(reel) do t = t + item.dur end
+        return t
+    end
     local function shares(phase, gs, vy, agl)
-        CVt.recent, CVt.prefer_close = {}, false
-        local n, showcase = {}, 0
+        CVt.recent, CVt.prefer_close, CVt.phase = {}, false, phase
+        local lo, hi = 7, 14
+        if phase == "roll" or phase == "low" then hi = 10.5 else lo = 10.5 end
+        local function M_rand(a, b) return a + (b - a) * math.random() end
+        local n, flight_n, show, flight = {}, 0, 0, 0
         for _ = 1, 4000 do
-            local id = pick_outside({ phase = phase, gs = gs, vy = vy, agl = agl, paused = false }).id
-            n[id] = (n[id] or 0) + 1
-            if in_showcase[id] then showcase = showcase + 1 end
+            local def = pick_outside({ phase = phase, gs = gs, vy = vy, agl = agl, paused = false, onground = agl < 5 })
+            if def.reel then
+                show = show + SH.length[phase] * 5.5
+            else
+                flight, flight_n = flight + M_rand(lo, hi), flight_n + 1
+                n[def.id] = (n[def.id] or 0) + 1
+            end
         end
-        return function(id) return (n[id] or 0) / 4000 end, showcase / 4000
+        return function(id) return (n[id] or 0) / math.max(flight_n, 1) end, show / (show + flight)
     end
     local parked_s, showcase_share = shares("parked", 0, 0, 2.5)
     local taxi_s, roll_s = shares("taxi", 8, 0, 2.5), shares("roll", 40, 0, 2.5)
     local climb_s, descend_s = shares("low", 70, 6, 200), shares("low", 70, -4, 200)
     local cruise_s = shares("cruise", 120, 0, 3000)
     print(string.format("  flight shots: walkaround %.2f parked, follow %.2f taxiing, chase %.2f on the runway, departure %.2f climbing, "
-        .. "approach %.2f descending, formation %.2f in cruise; showcase %.2f of all", parked_s("walkaround"), taxi_s("follow"),
+        .. "approach %.2f descending, formation %.2f in cruise; showcase %.2f of the time", parked_s("walkaround"), taxi_s("follow"),
         roll_s("chase"), climb_s("departure"), descend_s("approach"), cruise_s("formation"), showcase_share))
-    check(math.abs(showcase_share - 0.35) < 0.04, "about 35% of outside shots show off the aircraft: " .. showcase_share)
+    local _, cruise_share = shares("cruise", 120, 0, 3000)
+    check(math.abs(showcase_share - 0.5) < 0.05 and math.abs(cruise_share - 0.5) < 0.05,
+        "about half the time outside shows off the aircraft: " .. showcase_share .. " parked, " .. cruise_share .. " in cruise")
     check(parked_s("walkaround") > 0.1 and parked_s("follow") + parked_s("chase") + parked_s("formation") == 0, "parked: walkarounds")
     check(taxi_s("follow") > 0.1 and taxi_s("walkaround") + taxi_s("chase") == 0, "taxiing: a follow car")
     check(roll_s("chase") > 0.1 and roll_s("follow") + roll_s("walkaround") == 0, "on the runway: a chase car")
     check(climb_s("departure") > 0.05 and climb_s("approach") == 0, "climbing out: departures")
     check(descend_s("approach") > 0.05 and descend_s("departure") == 0, "on the way down: approaches")
     check(cruise_s("formation") > 0.1 and cruise_s("walkaround") + cruise_s("chase") == 0, "in cruise: formation")
-    for _, f in ipairs({ parked_s, taxi_s, roll_s, climb_s, descend_s, cruise_s }) do
-        check(f("reel") > 0.05 and f("hero") > 0.03 and f("dolly") > 0.03, "showcase shots whatever it's doing")
-    end
     -- where their cameras go: run one of a kind for 3 s, from its first frame
     local function shot(id, measure)
         cut_to(kinds[id])
@@ -1156,80 +1235,82 @@ if lib then
     end)
     check(-(d_worst.inside or 0) >= clear and math.abs((d_last.ahead or 0) - (d_first.ahead or 0)) > 0.5,
         "dolly: out past the wingtip, sliding along")
-    local e = CVt.eye
-    _, _, w = shot("nose", function(sh)
-        local wx, wy, wz = world(0, e.y - 0.1, e.z - 0.6)
-        return { off = off_centre(sh.aim_x, sh.aim_y, sh.aim_z), at = dist3(sh.aim_x, sh.aim_y, sh.aim_z, wx, wy, wz) }
-    end)
-    check((w.off or 9) < 1 and (w.at or 9) < 2, "nose close-up: at the windscreen")
-    _, _, w = shot("tail", function(sh)
-        local wx, wy, wz = world(0, 0.12 * S, 0.42 * S)
-        return { off = off_centre(sh.aim_x, sh.aim_y, sh.aim_z), at = dist3(sh.aim_x, sh.aim_y, sh.aim_z, wx, wy, wz) }
-    end)
-    check((w.off or 9) < 1 and (w.at or 9) < 2, "tail close-up: at the fin")
     measuring = false
-    -- a reel: three quick close-ups cut together, then a hero shot as long as any
-    local closeups = { nose = true, tail = true, gear = true, wing = true, engine = true }
-    CVt.reel = upvalue(upvalue(tick_fn, "next_shot"), "make_reel")()
-    command("next_shot")
-    local seen, last_shot = {}, nil
-    for _ = 1, 30 * 20 do
-        if CVt.shot ~= last_shot then
-            last_shot = CVt.shot
-            table.insert(seen, { id = CVt.shot.def.id, dur = CVt.shot.duration, faded = CVt.trans ~= nil })
-        end
-        frame(1 / 30)
-    end
-    local reel_ok = #seen >= 4 and seen[4].id == "hero" and seen[4].dur >= 7
-    for i = 1, 3 do
-        local r = seen[i]
-        reel_ok = reel_ok and r and closeups[r.id] and r.dur >= 3 and r.dur <= 4.5 and not r.faded
-    end
-    local ids = {}
-    for i, r in ipairs(seen) do ids[i] = r.id end
-    check(reel_ok, "a reel: three quick close-ups cut together, then a hero shot: " .. table.concat(ids, ", "))
-    -- gear close-ups on the ground: from under the belly only where there's
-    -- room (an A320's), never under a small aircraft that sits low (a PA-28's
-    -- size, its belly some 0.4 m up), where a camera kept clear of the ground
-    -- would be in the fuselage, showing the cabin
+    -- a showcase sequence: a dozen shots parked, fewer on the move, about 5.5 s
+    -- each, cut straight from one to the next, nearly all of parts of the
+    -- aircraft, never the same one twice running, and a hero shot to end on
     do
-        local size0 = CVt.size
-        local function gear_shots(cg, n)
-            ac.y, ac.agl, ac.vx, ac.vy, ac.vz, ac.the, ac.phi, ac.psi, ac.onground = cg, cg, 0, 0, 0, 0, 0, 90, true
-            local belly, inside, frames_n = 0, 0, 0
-            local bx = { Mt.body_to_world(1, 0, 0, ac.psi, ac.the, ac.phi) }
-            local by = { Mt.body_to_world(0, 1, 0, ac.psi, ac.the, ac.phi) }
-            local bz = { Mt.body_to_world(0, 0, 1, ac.psi, ac.the, ac.phi) }
-            for _ = 1, n do
-                local _, _, w = shot("gear", function(sh)
-                    local dx, dy, dz = cam.x - ac.x, cam.y - ac.y, cam.z - ac.z
-                    local x = dx * bx[1] + dy * bx[2] + dz * bx[3]
-                    local y = dx * by[1] + dy * by[2] + dz * by[3]
-                    local z = dx * bz[1] + dy * bz[2] + dz * bz[3]
-                    frames_n = frames_n + 1
-                    -- (the PA-28's fuselage: 0.58 m round, nose to tail)
-                    if z > -2.8 and z < 4.5 and x * x + y * y < 0.58 ^ 2 then inside = inside + 1 end
-                    return { belly = math.abs(sh.mx) < 0.05 * CVt.size and 1 or 0 } -- (under the belly: 0.03 S out)
-                end)
-                belly = belly + (w.belly or 0)
-                ac.y = cg
+        local dealt, twice, total = {}, 0, 0
+        local function try_reels(phase, set, count)
+            set()
+            frame(1 / 30)
+            check(CVt.phase == phase, "(" .. phase .. ")")
+            for _ = 1, count do
+                local reel = make_reel()
+                local ok = #reel == SH.length[phase] and reel[#reel].def == SH.hero
+                local whole = 0
+                for i, item in ipairs(reel) do
+                    if i < #reel then
+                        ok = ok and item.dur >= 4.9 and item.dur <= 6.1
+                        if item.def.spot then dealt[item.def.spot], total = (dealt[item.def.spot] or 0) + 1, total + 1 else whole = whole + 1 end
+                        if i > 1 and reel[i - 1].def.id == item.def.id then twice = twice + 1 end
+                    end
+                end
+                check(ok and whole == (#reel >= 8 and 1 or 0), phase .. ": the right number of shots, about 5.5 s each, ending on a hero shot")
             end
-            return belly, inside, frames_n
         end
-        lib.mock_set_tire(0, 0, -1.0, -1.9)
-        lib.mock_set_tire(1, -1.6, -1.0, 0.1)
-        lib.mock_set_tire(2, 1.6, -1.0, 0.1)
-        CVt.size = 10.7
-        local belly, inside, frames_n = gear_shots(1.0, 30)
-        check(frames_n > 1000 and belly == 0 and inside == 0, string.format(
-            "gear close-ups under a small low aircraft: none from under the belly (%d), none in the fuselage (%d of %d frames)",
-            belly, inside, frames_n))
-        lib.mock_set_tire(0, 0, -3.6, -11.5)
-        lib.mock_set_tire(1, -3.8, -3.6, 1.2)
-        lib.mock_set_tire(2, 3.8, -3.6, 1.2)
-        CVt.size = size0
-        belly = gear_shots(3.6, 30)
-        check(belly > 0, "under an A320, some from under the belly (" .. belly .. " of 30)")
+        local function on_ground(v) ac.y, ac.agl, ac.vx, ac.vy, ac.the, ac.onground = 2.5, 2.5, v, 0, 0, true end
+        try_reels("parked", function() on_ground(0) end, 40)
+        check(math.abs(reel_time(make_reel()) - 68) < 8, "parked, a sequence runs for a bit over a minute")
+        check(not dealt.belly, "none from under the belly on the ground")
+        try_reels("taxi", function() on_ground(8) end, 20)
+        try_reels("roll", function() on_ground(40) end, 20)
+        try_reels("low", function() ac.y, ac.agl, ac.vx, ac.onground = 200, 200, 70, false end, 20)
+        try_reels("cruise", function() ac.y, ac.agl, ac.vx, ac.onground = 3000, 3000, 120, false end, 60)
+        local least, most = 1e9, 0
+        for _, d in ipairs(SH.parts) do
+            if not d.can then least, most = math.min(least, dealt[d.spot] or 0), math.max(most, dealt[d.spot] or 0) end
+        end
+        check(twice == 0, "never the same part twice running")
+        check(most <= 1.25 * least, string.format("every part comes round as often: %d to %d of %d", least, most, total))
+        -- with the wheels up there are no wheels to show
+        local before_up = (dealt["main gear"] or 0) + (dealt["nose gear"] or 0)
+        for g = 0, 2 do lib.mock_set_gear(g, 0) end
+        try_reels("cruise", function() end, 30)
+        check((dealt["main gear"] or 0) + (dealt["nose gear"] or 0) == before_up, "no wheel shots with the wheels up")
+        for g = 0, 2 do lib.mock_set_gear(g, 1) end
+
+        -- one played through: straight cuts, in order, to the hero shot
+        CVt.phase = "cruise"
+        local reel = make_reel()
+        local want = {}
+        for i, item in ipairs(reel) do want[i] = item.def.id end
+        CVt.reel = reel
+        command("next_shot")
+        local seen, last_shot = {}, nil
+        for _ = 1, 30 * 47 do
+            if CVt.shot ~= last_shot then
+                last_shot = CVt.shot
+                table.insert(seen, { id = CVt.shot.def.id, dur = CVt.shot.duration, faded = CVt.trans ~= nil or CVt.glide ~= nil })
+            end
+            frame(1 / 30)
+        end
+        local played, ids = #seen >= #want, {}
+        for i, id in ipairs(want) do
+            played = played and seen[i] and seen[i].id == id and not seen[i].faded
+            ids[i] = seen[i] and seen[i].id or "?"
+        end
+        check(played, "a sequence plays through in order, cut straight from shot to shot: " .. table.concat(ids, ", "))
+        -- and stops at the next cut if the aircraft has moved on to something else
+        CVt.reel = make_reel()
+        command("next_shot")
+        local planned = CVt.reel
+        ac.y, ac.agl, ac.vx = 200, 200, 70
+        frame(1 / 30)
+        check(CVt.reel == planned, "nothing cuts in when the aircraft moves on")
+        command("next_shot")
+        check(CVt.reel ~= planned, "but the sequence ends with the shot")
+        ac.y, ac.agl, ac.vx = 3000, 3000, 120
     end
     command("toggle")
     -- the Showcase slider sets the mix
@@ -1245,8 +1326,24 @@ if lib then
     local _, all_showcase = shares("cruise", 120, 0, 3000)
     slide(0)
     local _, no_showcase = shares("cruise", 120, 0, 3000)
-    slide(35)
+    slide(50)
     check(all_showcase == 1 and no_showcase == 0, "Showcase at 100% is all showcase shots, at 0% none")
+
+    -- the cockpit setting is a share of the time too
+    do
+        local pick_shot = upvalue(upvalue(tick_fn, "next_shot"), "pick_shot")
+        ac.y, ac.agl, ac.vx, ac.vy, ac.onground = 3000, 3000, 120, 0, false
+        frame(1 / 30)
+        local inside, outside = 0, 0
+        CVt.first_shot, CVt.eye = false, CVt.eye or { x = -0.5, y = 1.9, z = -13.2, seat = -1 }
+        for _ = 1, 4000 do
+            local def = pick_shot()
+            if def.id == "cockpit" then inside = inside + 12.25
+            elseif def.reel then outside = outside + SH.length.cruise * 5.5
+            else outside = outside + 12.25 end
+        end
+        check(math.abs(inside / (inside + outside) - 0.3) < 0.04, "30% of the time in the cockpit: " .. inside / (inside + outside))
+    end
 
     -- 10k. the spotter: at the fence, under the approach, past the runway end
     check(taxi_s("spotter") > 0.05 and roll_s("spotter") > 0.05 and climb_s("spotter") > 0.05 and descend_s("spotter") > 0.05,
@@ -1342,7 +1439,7 @@ if lib then
     local function lenses(id, n)
         local out = {}
         for _ = 1, n do
-            cut_to(kinds[id])
+            cut_to(kinds[id] or parts[id])
             frame(1 / 30)
             frame(1 / 30)
             local sh = CVt.shot
@@ -1356,35 +1453,27 @@ if lib then
         for _, l in ipairs(list) do if l.wide then w = w + 1 end end
         return w / #list
     end
-    local heroes, noses = lenses("hero", 60), lenses("nose", 60)
-    -- (a plain nose camera starts one of two distances from its aim, which drifts a little either way)
-    local lens_ok, plain_reach, plains = true, nil, {}
-    for _, l in ipairs(noses) do if not l.wide then plain_reach = l.reach plains[#plains + 1] = l.reach end end
-    for _, list in ipairs({ heroes, noses }) do
-        for _, l in ipairs(list) do
-            if l.wide then
-                lens_ok = lens_ok and math.abs(l.zoom - l.wide) < 0.01 and l.wide >= 0.65 - 1e-6 and l.wide <= 0.8 + 1e-6
-            else
-                lens_ok = lens_ok and math.abs(l.zoom - 1) < 0.01
-            end
-        end
+    local heroes, noses = lenses("hero", 200), lenses("nose/profile", 200)
+    -- (a part shot's camera stands off by its lens: a wide one near, a long one further back)
+    local lens_ok, used, reach = true, {}, {}
+    for _, l in ipairs(heroes) do
+        lens_ok = lens_ok and (l.wide and math.abs(l.zoom - l.wide) < 0.01 and l.wide >= 0.65 - 1e-6 and l.wide <= 0.8 + 1e-6
+            or not l.wide and math.abs(l.zoom - 1) < 0.01)
     end
-    local nearer = true
     for _, l in ipairs(noses) do
-        if l.wide and plain_reach then
-            local matched = false
-            for _, r in ipairs(plains) do
-                if math.abs(l.reach - math.max(l.wide * r, 2.5)) < 0.02 * r then matched = true end
-            end
-            nearer = nearer and matched
-        end
+        local k = l.wide and "wide" or string.format("%.2f", l.zoom)
+        lens_ok = lens_ok and (l.wide and l.zoom >= 0.64 and l.zoom <= 0.81 or l.zoom >= 0.99 and l.zoom <= 1.81)
+        used[k] = true
+        reach[k] = reach[k] or { 0, 0 }
+        reach[k][1], reach[k][2] = reach[k][1] + l.reach, reach[k][2] + 1
     end
-    print(string.format("  wide-angle: %.2f of hero shots, %.2f of nose close-ups; a plain nose camera %.1f m off", wide_share(heroes),
-        wide_share(noses), plain_reach or -1))
+    local function mean(k) return reach[k] and reach[k][1] / reach[k][2] or -1 end
+    print(string.format("  wide-angle: %.2f of hero shots, %.2f of nose close-ups; from %.1f m on a wide lens, %.1f m on the usual one, %.1f m on a long one",
+        wide_share(heroes), wide_share(noses), mean("wide"), mean("1.00"), mean("1.80")))
     check(wide_share(heroes) > 0.2 and wide_share(heroes) < 0.6 and wide_share(noses) > 0.2 and wide_share(noses) < 0.6,
         "some hero shots and close-ups are wide-angle")
-    check(lens_ok, "on a lens 0.65x to 0.8x, the rest the usual one")
-    check(plain_reach and nearer, "a wide close-up nearer, keeping the part the same size")
+    check(lens_ok and used["1.00"] and used["1.35"] and used["1.80"], "on a lens 0.65x to 0.8x, the rest on the usual one or a longer one")
+    check(mean("wide") < 0.9 * mean("1.00") and mean("1.80") > 1.4 * mean("1.00"), "nearer on a wide lens, further off on a long one: the part the same size")
     -- never wider than about 95 degrees across
     set_f("sim/graphics/view/field_of_view_deg", 85)
     local widest = 0
@@ -1402,7 +1491,7 @@ if lib then
     imgui_clicks["Wide-angle close-ups"] = true
     _G[w3.builder](w3, 0, 0)
     imgui_clicks = {}
-    local off_wide = wide_share(lenses("hero", 30)) + wide_share(lenses("tail", 30))
+    local off_wide = wide_share(lenses("hero", 30)) + wide_share(lenses("tail/fin", 30))
     imgui_clicks["Wide-angle close-ups"] = true
     _G[w3.builder](w3, 0, 0)
     imgui_clicks = {}
@@ -1670,6 +1759,10 @@ click("Set##set_next_shot")
 tap(0x4E) -- N
 command("toggle")
 seconds(2)
+do -- (from the start of a shot, so it doesn't end by itself meanwhile)
+    local waited = 0
+    repeat frame(1 / 30) waited = waited + 1 until (CVt.shot and not CVt.trans and T - CVt.shot.t0 < 0.6) or waited > 30 * 30
+end
 local shots_before = #shot_log
 check(key(0x4E, "pressed") == true, "N is ours now")
 for _ = 1, 20 do
