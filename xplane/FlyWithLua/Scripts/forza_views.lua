@@ -51,7 +51,7 @@
     circle and flyby views.
 --]]
 
-local VERSION = "4.0"
+local VERSION = "4.1"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -105,6 +105,7 @@ local DEFAULTS = {
     bind_hold = "",
     bind_toggle_afk = "",
     bind_settings = "",
+    mini = false,                 -- the window in its small form: just the buttons
     -- learned, not set: X-Plane's number for its chase view, so views can be
     -- switched without X-Plane announcing each change (0 until learned)
     chase_view = 0,
@@ -3421,6 +3422,11 @@ local function tick()
         if not vr_on() and not paused and safe_to_start() then start("afk") end
     end
 
+    if CV.wnd_resize then
+        CV.wnd_resize = nil
+        SNAP.resize_window()
+    end
+
     if CV.dirty and t - CV.dirty_t > 1.5 then
         CV.dirty = false
         save_settings()
@@ -3492,6 +3498,28 @@ end
 -- Settings window
 ------------------------------------------------------------------------------
 
+SNAP.window = { full = { 440, 560 }, mini = { 380, 84 } } -- sizes, width and height
+
+-- Between the full window and the small one, its top left corner staying put.
+-- (Asked for by a button in the window, done between frames.)
+function SNAP.resize_window()
+    local WINDOW = SNAP.window
+    local w, to = CV.wnd, settings.mini and WINDOW.mini or WINDOW.full
+    if not (w and float_wnd_get_geometry and float_wnd_set_geometry) then return end
+    if float_wnd_is_vr and float_wnd_is_vr(w) then
+        float_wnd_set_geometry(w, to[1], to[2])
+        return
+    end
+    local left, top, right, bottom = float_wnd_get_geometry(w)
+    -- (popped out, it's measured in the screen's pixels, not X-Plane's units)
+    local scale = CV.wnd_w and CV.wnd_w > 0 and (right - left) / CV.wnd_w or 1
+    if scale <= 0 then return end
+    -- the size it was dragged to is the one to come back to
+    if settings.mini then WINDOW.full = { (right - left) / scale, (top - bottom) / scale } end
+    float_wnd_set_geometry(w, math.floor(left), math.floor(top), math.floor(left + to[1] * scale + 0.5),
+        math.floor(top - to[2] * scale + 0.5))
+end
+
 local function toggle_settings()
     CV.capturing = nil
     if CV.wnd then
@@ -3504,7 +3532,8 @@ local function toggle_settings()
         toast("The settings window needs FlyWithLua NG+; edit forza_views.ini instead", 4)
         return
     end
-    CV.wnd = float_wnd_create(480, 640, 1, true)
+    local size = settings.mini and SNAP.window.mini or SNAP.window.full
+    CV.wnd = float_wnd_create(math.floor(size[1]), math.floor(size[2]), 1, true)
     float_wnd_set_title(CV.wnd, "Forza Views " .. VERSION)
     float_wnd_set_imgui_builder(CV.wnd, "ForzaViews_build_settings")
     float_wnd_set_onclose(CV.wnd, "ForzaViews_settings_closed")
@@ -3734,7 +3763,8 @@ do
 local UI = {
     amber = "#E8A33D", amber_hi = "#F2B95F", red = "#E05A4F", red_hi = "#EA7A70",
     dark = "#1A1C20", tab = "#22252A", frame = "#2C3036", frame_hi = "#383D44", frame_on = "#42474F",
-    line = "#34383F", cap = "#5A5F68", muted = "#A2A6AD",
+    line = "#34383F", cap = "#5A5F68", muted = "#A2A6AD", blue = "#7FB2E5", green = "#8CC58A",
+    help_w = 32, -- room for a (?) at the end of a row
     label_w = 130, -- where a control starts after its label
     mode_short = { mixed = "Mixed", outside = "Outside", cockpit = "Cockpit" },
 }
@@ -3805,28 +3835,34 @@ local function section(title)
     imgui.PopStyleColor(n)
 end
 
--- A note under the controls, lined up with them.
-local function note(text)
-    imgui.Indent(UI.label_w)
-    muted_text(text, true)
-    imgui.Unindent(UI.label_w)
+-- A (?) after a control, that explains it when pointed at.
+local function help(text)
+    imgui.SameLine()
+    muted_text("(?)")
+    if imgui.IsItemHovered() and imgui.BeginTooltip() ~= false then
+        imgui.PushTextWrapPos(320)
+        imgui.TextUnformatted(text)
+        imgui.PopTextWrapPos()
+        imgui.EndTooltip()
+    end
 end
 
-local function checkbox(label, key)
+local function checkbox(label, key, about)
     local changed, v = imgui.Checkbox(label, settings[key])
     if changed then
         settings[key] = v
         mark_dirty()
     end
+    if about then help(about) end
 end
 
--- A label, then a slider filling the rest of the row (minus `room` for a
--- button after it). Returns imgui's changed, value.
+-- A label, then a slider filling the rest of the row (minus `room` for what
+-- comes after it). Returns imgui's changed, value.
 local function slider_row(label, id, value, lo, hi, fmt, int, room)
     imgui.AlignTextToFramePadding()
     imgui.TextUnformatted(label)
     imgui.SameLine(UI.label_w)
-    imgui.SetNextItemWidth(-(room or 1))
+    imgui.SetNextItemWidth(-(room or UI.help_w))
     if int then return imgui.SliderInt("##" .. id, value, lo, hi, fmt) end
     return imgui.SliderFloat("##" .. id, value, lo, hi, fmt)
 end
@@ -3854,6 +3890,17 @@ local function status_parts()
 end
 
 
+-- To the small window or back.
+function UI.size_button(label, w, h)
+    if not (float_wnd_get_geometry and float_wnd_set_geometry) then return end
+    if imgui.Button(label .. "##mini", w, h) then
+        settings.mini = not settings.mini
+        CV.wnd_resize = true
+        CV.capturing = nil
+        mark_dirty()
+    end
+end
+
 local function header()
     local status, detail, color, progress = status_parts()
     local n = push_color("Text", color)
@@ -3867,24 +3914,31 @@ local function header()
     n = push_color("PlotHistogram", color)
     imgui.ProgressBar(progress, -1, 4, "")
     imgui.PopStyleColor(n)
-    imgui.Spacing()
+    if not settings.mini then imgui.Spacing() end
 
     local avail = imgui.GetContentRegionAvail()
-    local big = math.floor((avail - 16) * 0.46)
+    local high = 34
+    if settings.mini then avail, high = avail - 62, 28 end -- (room for Full)
+    local big = math.floor((avail - 16) * (settings.mini and 0.38 or 0.46))
     local small = math.floor((avail - 16 - big) / 2)
     n = CV.active and push_button(UI.red, UI.red_hi) or push_button(UI.amber, UI.amber_hi)
-    if imgui.Button((CV.active and "Stop" or "Start cinematic") .. "##startstop", big, 34) then
+    if imgui.Button((CV.active and "Stop" or settings.mini and "Start" or "Start cinematic") .. "##startstop", big, high) then
         if CV.active then stop("manual") else start("manual") end
     end
     imgui.PopStyleColor(n)
     imgui.SameLine()
     imgui.BeginDisabled(not CV.active)
-    if imgui.Button("Next shot", small, 34) then user_next_shot() end
+    if imgui.Button("Next shot", small, high) then user_next_shot() end
     imgui.SameLine()
     n = CV.hold and push_button(UI.amber, UI.amber_hi) or 0
-    if imgui.Button((CV.hold and "Holding" or "Hold shot") .. "##hold", avail - big - small - 16, 34) then hold_shot() end
+    if imgui.Button((CV.hold and "Holding" or "Hold shot") .. "##hold", avail - big - small - 16, high) then hold_shot() end
     imgui.PopStyleColor(n)
     imgui.EndDisabled()
+    if settings.mini then
+        imgui.SameLine()
+        UI.size_button("Full", 54, high)
+        return
+    end
 
     -- the shots: choosing one shows it, starting a cinematic if none is
     -- running (reaching for the window ends one that started by itself) or
@@ -3915,13 +3969,14 @@ local function tab_camera()
     section("MOVEMENT")
     local changed, v = slider_row("Camera speed", "camera_pace", settings.camera_pace, 0.1, 2, "%.2fx")
     if changed then settings.camera_pace = v; mark_dirty() end
+    help("How fast cameras travel. Takes effect from the next shot.")
     changed, v = slider_row("Panning speed", "pan_pace", settings.pan_pace, 0.1, 2, "%.2fx")
     if changed then settings.pan_pace = v; mark_dirty() end
-    note("How fast cameras travel, and how fast they turn.")
+    help("How fast cameras turn. Takes effect from the next shot.")
 
     section("AIRCRAFT")
     local set = aircraft_sizes[aircraft_key()] ~= nil
-    changed, v = slider_row("Size", "size", CV.size, 4, 100, set and "%.0f m" or "%.0f m (auto)", false, 72)
+    changed, v = slider_row("Size", "size", CV.size, 4, 100, set and "%.0f m" or "%.0f m (auto)", false, 72 + UI.help_w)
     if changed then
         aircraft_sizes[aircraft_key()] = v
         CV.size = v
@@ -3935,52 +3990,82 @@ local function tab_camera()
         mark_dirty()
     end
     imgui.EndDisabled()
-    note("Its length or wingspan, whichever is longer. Raise it for cameras further off. It's kept for this aircraft.")
+    help("Its length or wingspan, whichever is longer. Raise it for cameras further off. It's kept for this aircraft; "
+        .. "Auto goes back to the worked-out size.")
 
     section("PICTURE")
     checkbox("Letterbox bars", "letterbox")
-    imgui.SameLine(UI.label_w + 70)
-    checkbox("Fades", "fades")
+    checkbox("Fades", "fades", "Dip to black between inside and outside, and now and then between other shots.")
     if not XP.camera_ok then
         imgui.Spacing()
         muted_text("The X-Plane SDK couldn't be loaded, so outside shots use X-Plane's own chase, orbit and flyby views.", true)
     end
 end
 
+-- How the time is shared out, as a bar in three colours with a key under it.
+function UI.mix_bar()
+    local inside = settings.mode == "cockpit" and 100 or settings.mode == "outside" and 0 or settings.cockpit_share
+    local show = XP.camera_ok and math.floor((100 - inside) * settings.showcase_share / 100 + 0.5) or 0
+    local parts = { { "Cockpit", inside, UI.blue }, { "Showcase", show, UI.amber }, { "Flight", 100 - inside - show, UI.green } }
+    local shown, last = 0, nil
+    for i, p in ipairs(parts) do if p[2] > 0 then shown, last = shown + 1, i end end
+    local avail = imgui.GetContentRegionAvail()
+    local room, left = avail - 2 * (shown - 1), avail
+    for i, p in ipairs(parts) do
+        if p[2] > 0 then
+            local w = i == last and left or math.max(math.floor(room * p[2] / 100), 2)
+            local n = push_color("PlotHistogram", p[3])
+            imgui.ProgressBar(1, w, 10, "")
+            imgui.PopStyleColor(n)
+            left = left - w - 2
+            if i ~= last then imgui.SameLine(0, 2) end
+        end
+    end
+    for i, p in ipairs(parts) do
+        if i > 1 then imgui.SameLine(0, 18) end
+        local n = push_color("Text", p[2] > 0 and p[3] or UI.cap)
+        imgui.TextUnformatted(string.format("%s %d%%", p[1], p[2]))
+        imgui.PopStyleColor(n)
+    end
+end
+
 local function tab_shots()
+    section("MIX")
     imgui.BeginDisabled(settings.mode ~= "mixed")
     local changed, v = slider_row("In the cockpit", "cockpit_share", settings.cockpit_share, 0, 100, "%d%%", true)
     if changed then settings.cockpit_share = v; mark_dirty() end
     imgui.EndDisabled()
+    help("How much of the time goes on cockpit shots, when showing Mixed.")
+    imgui.BeginDisabled(settings.mode == "cockpit")
     changed, v = slider_row("Showcase", "showcase_share", settings.showcase_share, 0, 100, "%d%%", true)
     if changed then settings.showcase_share = v; mark_dirty() end
-    note("How much of the time outside goes on showing off the aircraft: quick shots of its parts, one after "
-        .. "another, ending on a hero shot. The rest suits what it's doing: a walkaround parked, a follow car "
+    imgui.EndDisabled()
+    help("How much of the time outside goes on showing off the aircraft: quick shots of its parts, one after "
+        .. "another, ending on a hero shot. The rest (Flight) suits what it's doing: a walkaround parked, a follow car "
         .. "taxiing, a chase car on the runway, departures, approaches, formation in cruise, a spotter.")
-    checkbox("Wide-angle close-ups", "wide_angle")
-    imgui.SameLine()
-    muted_text("some hero shots and close-ups, for drama")
+    UI.mix_bar()
+
+    section("LENGTH")
     changed, v = slider_row("Shortest shot", "shot_min", settings.shot_min, 3, 30, "%.0f s")
     if changed then
         settings.shot_min = v
         settings.shot_max = math.max(settings.shot_max, v)
         mark_dirty()
     end
+    help("Shots are quicker on takeoff and landing, and longer in cruise. Showcase shots last about 5 or 6 s.")
     changed, v = slider_row("Longest shot", "shot_max", settings.shot_max, 3, 45, "%.0f s")
     if changed then
         settings.shot_max = v
         settings.shot_min = math.min(settings.shot_min, v)
         mark_dirty()
     end
-    note("Shots are quicker on takeoff and landing, and longer in cruise. Showcase shots last about 5 or 6 s.")
-    imgui.Spacing()
-    checkbox("Glide between some shots", "glide")
-    muted_text("Now and then the camera flies from one outside shot to the next instead of cutting, as fast as the "
-        .. "camera speed allows.", true)
-    imgui.Spacing()
-    checkbox("Cockpit shots in cloud", "cloud_cockpit")
-    muted_text("Inside thick cloud there's nothing to see outside but grey, so shots stay in the cockpit until you're out "
-        .. "of it, even showing outside shots only.", true)
+
+    section("EXTRAS")
+    checkbox("Wide-angle close-ups", "wide_angle", "Some hero shots and close-ups on a wide-angle lens, for drama.")
+    checkbox("Glide between some shots", "glide", "Now and then the camera flies from one outside shot to the next "
+        .. "instead of cutting, as fast as the camera speed allows.")
+    checkbox("Cockpit shots in cloud", "cloud_cockpit", "Inside thick cloud there's nothing to see outside but grey, so "
+        .. "shots stay in the cockpit until you're out of it, even showing outside shots only.")
 end
 
 local function tab_auto()
@@ -3989,9 +4074,9 @@ local function tab_auto()
     local changed, v = slider_row("Away for", "afk_timeout", settings.afk_timeout, 15, 900, "%d s", true)
     if changed then settings.afk_timeout = v; mark_dirty() end
     checkbox("Only when the autopilot's on, or parked", "afk_safe_only")
-    muted_text("So it never takes over while you're hand-flying. An aircraft whose autopilot X-Plane doesn't know "
-        .. "about may not say when it's on: then it waits until you're parked.", true)
     imgui.EndDisabled()
+    help("So it never takes over while you're hand-flying. An aircraft whose autopilot X-Plane doesn't know "
+        .. "about may not say when it's on: then it waits until you're parked.")
     checkbox("Any input also ends a cinematic I started", "manual_exit_on_input")
 end
 
@@ -4031,9 +4116,35 @@ local function tab_keys()
         end
     end
     imgui.Spacing()
-    muted_text("Press Set, then the key (Esc cancels). Keys set here take priority over X-Plane's own. "
-        .. "+ and - zoom during a cinematic. For joystick buttons, assign the FlyWithLua/forza_views "
-        .. "commands under Settings > Joystick.", true)
+    muted_text("Press Set, then the key (Esc cancels).")
+    help("Keys set here take priority over X-Plane's own. + and - zoom during a cinematic. For joystick buttons, "
+        .. "assign the FlyWithLua/forza_views commands under Settings > Joystick.")
+end
+
+-- Everything the window sets back to how it came, but for the keys, the
+-- aircraft sizes, and what's to do with this computer rather than taste.
+UI.kept = { joystick_deadband = true, chase_view = true, defaults = true, mini = true }
+function UI.reset_settings()
+    for k, v in pairs(DEFAULTS) do
+        if not UI.kept[k] and not k:match("^bind_") then settings[k] = v end
+    end
+    mark_dirty()
+end
+
+-- Under the tabs: back to the defaults (asked twice), and the small window.
+function UI.footer()
+    imgui.Separator()
+    local asked = CV.reset_asked and now() - CV.reset_asked < 4
+    local n = asked and push_button(UI.red, UI.red_hi) or 0
+    if imgui.Button((asked and "Click again to reset" or "Reset to defaults") .. "##reset", 170, 0) then
+        if asked then UI.reset_settings() end
+        CV.reset_asked = not asked and now() or nil
+    end
+    imgui.PopStyleColor(n)
+    help("Puts the settings in these tabs, and Mixed / Outside / Cockpit, back to how they came. Your keys and "
+        .. "aircraft sizes stay.")
+    imgui.SameLine(imgui.GetWindowWidth() - 98)
+    UI.size_button("Mini", 90, 0)
 end
 
 -- Camera first: it's the tab people come back to.
@@ -4041,8 +4152,9 @@ local TABS = { { "Camera", tab_camera }, { "Shots", tab_shots }, { "Auto-start",
 
 function build_settings()
     local colors, vars = push_theme()
+    CV.wnd_w = imgui.GetWindowWidth()
     header()
-    if imgui.BeginTabBar("cinematic_tabs") then
+    if not settings.mini and imgui.BeginTabBar("cinematic_tabs") then
         for _, t in ipairs(TABS) do
             if imgui.BeginTabItem(t[1]) then
                 imgui.Spacing()
@@ -4051,6 +4163,7 @@ function build_settings()
             end
         end
         imgui.EndTabBar()
+        UI.footer()
     end
     pop_vars(vars)
     imgui.PopStyleColor(colors)

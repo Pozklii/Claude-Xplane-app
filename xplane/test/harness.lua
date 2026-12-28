@@ -58,10 +58,16 @@ for i, name in ipairs({ "Text", "FrameBg", "FrameBgHovered", "FrameBgActive", "S
 for i, name in ipairs({ "FrameRounding", "GrabRounding", "TabRounding", "FramePadding", "ItemSpacing", "FrameBorderSize" }) do
     imgui.constant.StyleVar[name] = i
 end
-function imgui.TextUnformatted(s) assert(type(s) == "string") table.insert(widgets, s) end
 function imgui.TextWrapped(s) assert(type(s) == "string") table.insert(widgets, s) end
 function imgui.SeparatorText(s) assert(type(s) == "string") table.insert(widgets, s) end
 function imgui.Separator() end
+local tips = {}
+function imgui.TextUnformatted(s) assert(type(s) == "string") table.insert(ui.tip and tips or widgets, s) end
+function imgui.IsItemHovered() return ui.hover == true end
+function imgui.BeginTooltip() ui.tip = true return true end
+function imgui.EndTooltip() assert(ui.tip) ui.tip = false end
+function imgui.PushTextWrapPos(x) num(x, "wrap") ui.wrap = true end
+function imgui.PopTextWrapPos() assert(ui.wrap) ui.wrap = false end
 function imgui.Spacing() end
 function imgui.Bullet() end
 function imgui.AlignTextToFramePadding() end
@@ -69,10 +75,10 @@ function imgui.SameLine(x, sp) if x then num(x, "SameLine") end end
 function imgui.Indent(w) num(w, "Indent") end
 function imgui.Unindent(w) num(w, "Unindent") end
 function imgui.SetNextItemWidth(w) num(w, "SetNextItemWidth") end
-function imgui.GetWindowWidth() return 480 end
-function imgui.GetContentRegionAvail() return 464, 400 end
+function imgui.GetWindowWidth() return ui.width or 440 end
+function imgui.GetContentRegionAvail() return (ui.width or 440) - 16, 400 end
 function imgui.CalcTextSize(s) assert(type(s) == "string") return #s * 7, 13 end
-function imgui.ProgressBar(f, w, h, overlay) num(f, "ProgressBar") assert(f >= 0 and f <= 1, "progress 0..1") num(w, "bar width") num(h, "bar height") assert(type(overlay) == "string") end
+function imgui.ProgressBar(f, w, h, overlay) num(f, "ProgressBar") assert(f >= 0 and f <= 1, "progress 0..1") num(w, "bar width") if h == 10 then ui.bars = ui.bars or {} table.insert(ui.bars, w) end num(h, "bar height") assert(type(overlay) == "string") end
 function imgui.PushStyleColor(idx, col) num(idx, "colour index") num(col, "colour") assert(col >= 0 and col < 2 ^ 32) ui.colors = ui.colors + 1 end
 function imgui.PopStyleColor(n) n = n or 1 ui.colors = ui.colors - n assert(ui.colors >= 0, "popped more colours than pushed") end
 function imgui.PushStyleVar(idx, v) num(idx, "style index") num(v, "style value") ui.vars = ui.vars + 1 end
@@ -91,7 +97,7 @@ function imgui.SliderInt(l, v, a, b, f) assert(type(v) == "number", l) table.ins
 function imgui.SliderFloat(l, v, a, b, f) assert(type(v) == "number", l) table.insert(widgets, l) if clicked(l) then return true, imgui_clicks[l] end return false, v end
 function imgui.RadioButton(l, active) table.insert(widgets, l) return clicked(l) == true end
 local windows = {}
-function float_wnd_create(w, h, d, im) assert(im == true) local wnd = { w = w, visible = true } windows[wnd] = true return wnd end
+function float_wnd_create(w, h, d, im) assert(im == true) local wnd = { w = w, h = h, visible = true, geo = { 100, 900, 100 + w, 900 - h } } windows[wnd] = true return wnd end
 function float_wnd_get_visible(w) return windows[w] ~= nil and w.visible end
 function float_wnd_is_popped(w) return w.popped == true end
 function float_wnd_is_vr(w) return false end
@@ -104,6 +110,8 @@ end
 function float_wnd_set_title(w, t) end
 function float_wnd_set_imgui_builder(w, name) w.builder = name end
 function float_wnd_set_onclose(w, name) w.onclose = name end
+function float_wnd_get_geometry(w) return unpack(w.geo) end
+function float_wnd_set_geometry(w, l, t, r, b) for _, v in ipairs({ l, t, r, b }) do num(v, "geometry") end w.geo = { l, t, r, b } end
 function float_wnd_destroy(w) windows[w] = nil end
 
 -- data store: through the mock XPLM in ffi mode, a Lua table in fallback mode
@@ -1709,6 +1717,56 @@ for _, l in ipairs({ "Start / stop", "Next shot", "Hold shot", "Auto-start on/of
     check(labels:find(l, 1, true), "window shows " .. l)
 end
 check(not labels:find("Caption"), "no captions option")
+do
+    local st = upvalue(upvalue(upvalue(ForzaViews_build_settings, "fn"), "header"), "settings")
+    local was = {}
+    for k, v in pairs(st) do was[k] = v end
+    -- the explanations: only when pointed at
+    check(not labels:find("quick shots of its parts", 1, true) and labels:find("(?)", 1, true), "explanations are out of the way")
+    ui.hover = true build() ui.hover = false
+    check(table.concat(tips, "|"):find("quick shots of its parts", 1, true), "and there when pointed at")
+    for _, t in ipairs({ "MIX", "LENGTH", "EXTRAS" }) do check(labels:find("|" .. t .. "|", 1, true), "the Shots tab has " .. t) end
+    -- the mix bar: always the full width and 100%
+    for _, m in ipairs({ "mixed", "outside", "cockpit" }) do
+        for _, c in ipairs({ 0, 1, 33, 100 }) do for _, h in ipairs({ 0, 1, 50, 99, 100 }) do
+            st.mode, st.cockpit_share, st.showcase_share = m, c, h
+            widgets, ui.bars = {}, {} build()
+            local w = 2 * (#ui.bars - 1)
+            for _, b in ipairs(ui.bars) do check(b >= 1, "each part of the bar shows") w = w + b end
+            check(w == 424, "the bar fills the window: " .. w)
+            local sum = 0
+            for _, l in ipairs(widgets) do sum = sum + (tonumber(l:match("^%a+ (%d+)%%$")) or 0) end
+            check(sum == 100, "the shares add up: " .. sum)
+        end end
+    end
+    -- reset: asked twice, and it leaves the keys and aircraft sizes
+    local ac_sizes = upvalue(upvalue(tick_fn or upvalue(ForzaViews_tick, "fn"), "save_settings"), "aircraft_sizes")
+    ac_sizes["reset test.acf"] = 33
+    st.camera_pace, st.letterbox, st.bind_hold, st.joystick_deadband, st.mode = 1.7, false, "72 0 H", 0.2, "outside"
+    click("Reset to defaults##reset")
+    check(st.camera_pace == 1.7, "one click only asks")
+    seconds(5)
+    click("Click again to reset##reset")
+    check(st.camera_pace == 1.7, "and it stops asking after a while")
+    click("Reset to defaults##reset") click("Click again to reset##reset")
+    check(st.camera_pace == 0.5 and st.letterbox and st.mode == "mixed" and st.showcase_share == 50, "the second resets")
+    check(st.bind_hold == "72 0 H" and st.joystick_deadband == 0.2 and ac_sizes["reset test.acf"] == 33, "but not the keys or sizes")
+    ac_sizes["reset test.acf"] = nil
+    -- the small window and back, the corner staying put, in X-Plane and popped out
+    for _, scale in ipairs({ 1, 2 }) do
+        wnd.geo = { 300, 800, 300 + 500 * scale, 800 - 600 * scale } ui.width = 500
+        click("Mini##mini") frame(1 / 30)
+        check(st.mini and wnd.geo[1] == 300 and wnd.geo[2] == 800 and wnd.geo[3] == 300 + 380 * scale and wnd.geo[2] - wnd.geo[4] < 100 * scale, "it shrinks in place")
+        ui.width, widgets = 380, {} build()
+        local small = table.concat(widgets, "|")
+        check(small:find("Next shot", 1, true) and small:find("Hold shot", 1, true) and small:find("Start##startstop", 1, true)
+            and not small:find("Camera speed", 1, true) and not small:find("Reset", 1, true), "just the buttons: " .. small)
+        click("Full##mini") frame(1 / 30)
+        check(not st.mini and wnd.geo[3] == 300 + 500 * scale and wnd.geo[4] == 800 - 600 * scale, "and comes back the size it was")
+        ui.width = nil
+    end
+    for k, v in pairs(was) do st[k] = v end
+end
 for _, l in ipairs(checkboxes) do check(not l:find("paused"), "no option to start while paused") end
 check(not labels:find("shake"), "no camera shake option")
 check(labels:find("AIRCRAFT", 1, true) and labels:find("|Size|", 1, true), "window shows the aircraft size")
