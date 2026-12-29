@@ -6,6 +6,8 @@ import { EngineCanvas } from "./engine-canvas";
 import { FlameMotes } from "./flame-motes";
 import { FLAME_LIBRARY } from "./flame-library";
 import { LandingShowcase } from "./landing-showcase";
+import { SKY_SCENES, type SkyName } from "./sky-scenes";
+import { SkyTraffic } from "./sky-traffic";
 import styles from "./home.module.css";
 
 const features = [
@@ -30,7 +32,10 @@ const features = [
 // of fractal flames, each grown from a random seed (no picture involved) and
 // rendered ahead of time in fine detail (flame-library.ts, made by
 // scripts/flames/render.py), slowly drifting under motes in its colours.
-// ?bg=<number> shows a particular one, ?bg=golden the golden-hour sky.
+// ?bg=<number> shows a particular one, ?bg=golden the golden-hour sky, and
+// ?bg=<a name in sky-scenes.ts> a photorealistic mountain sky with live air
+// traffic, stars and planets in place of the engine (sky-traffic.tsx); those
+// are being tried out, so they aren't in the random pick yet.
 
 // A different background on each visit: this page renders per request (it
 // reads the visitor's session), on the server, so the pick is made once
@@ -41,8 +46,12 @@ function randomBackground() {
 
 export default async function Home(props: PageProps<"/">) {
   const { bg } = await props.searchParams;
+  const scene =
+    typeof bg === "string" && Object.hasOwn(SKY_SCENES, bg)
+      ? (bg as SkyName)
+      : null;
   const still =
-    bg === "golden"
+    scene || bg === "golden"
       ? null
       : (FLAME_LIBRARY.find(({ id }) => String(id) === bg) ??
         randomBackground());
@@ -55,9 +64,27 @@ export default async function Home(props: PageProps<"/">) {
   return (
     <div
       className={`${styles.page} ${styles.landing} flex flex-1 flex-col font-sans`}
-      style={still ? { background: `rgb(${still.ground})` } : undefined}
+      style={
+        scene
+          ? { background: "#10131f" }
+          : still
+            ? { background: `rgb(${still.ground})` }
+            : undefined
+      }
     >
-      {still ? (
+      {scene ? (
+        // Kept to one screenful that stays put as the page scrolls.
+        <div className={styles.sceneSky} aria-hidden="true">
+          <div className={styles.sceneView}>
+            <div
+              className={styles.scenePicture}
+              style={{ backgroundImage: `url("/sky/scenes/${scene}.webp")` }}
+            >
+              <SkyTraffic scene={scene} />
+            </div>
+          </div>
+        </div>
+      ) : still ? (
         // One of the library's flames, dimmed a little so the text stays
         // readable. Its number lets a favourite be found again (?bg=).
         <div className={styles.flameSky} aria-hidden="true">
@@ -79,7 +106,7 @@ export default async function Home(props: PageProps<"/">) {
         </>
       )}
       <main className={styles.hero}>
-        <EngineCanvas />
+        {!scene && <EngineCanvas />}
 
         <div
           className={`${styles.content} mx-auto w-full max-w-[1400px] px-6 py-8 min-[1100px]:py-4`}
@@ -122,9 +149,9 @@ export default async function Home(props: PageProps<"/">) {
             engine={
               // Where the engine animation sits; it's drawn on the canvas
               // above, which covers the whole hero so its exhaust can
-              // stream across.
+              // stream across. With a mountain sky, a clear view instead.
               <div
-                className={styles.engineBox}
+                className={`${styles.engineBox} ${scene ? styles.openView : ""}`}
                 data-engine-anchor
                 aria-hidden="true"
               />

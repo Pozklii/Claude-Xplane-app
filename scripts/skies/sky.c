@@ -222,6 +222,7 @@ static float tauSun(V p) {  // how much cloud lies towards the sun
   float t = 0, x = 0, dt = .035f; for (int i = 0; i < 9; i++) { V q = add(p, mul(SUN, x + dt / 2)); if (q.z > S.top) break; t += cloud(q, i < 3) * dt; x += dt; dt *= 1.55f; } return t * SIG;
 }
 
+static __thread int BLOCKED;
 static uint32_t rs(uint32_t *s) { *s ^= *s << 13; *s ^= *s >> 17; return *s ^= *s << 5; }
 static V trace(V o, V d, uint32_t *seed) {
   // Ground.
@@ -230,6 +231,7 @@ static V trace(V o, V d, uint32_t *seed) {
     V p = add(o, mul(d, t)); if (p.z > S.peak + .05f && d.z > 0) break;
     float g = p.z - ground(p.x, p.y, t); if (g < .0004f * t) { hit = t; break; } t += fmaxf(g * .42f, .0009f * t);
   }
+  BLOCKED = hit > 0;
   V Ta, col; V Lsky = air(o, d, hit > 0 ? hit : 1e5f, hit > 0 ? 14 : 30, &Ta);
   if (hit > 0) {
     V p = add(o, mul(d, hit)); float e = fmaxf(.012f, hit * .0011f);
@@ -274,6 +276,7 @@ static V trace(V o, V d, uint32_t *seed) {
       V s = add(mul(SUNC, sc * lit * 1.9f), mul(AMB, .30f * (.4f + .6f * h) * (.55f + .45f * expf(-D * 2))));
       float at = expf(-D * SIG * st), w = T * (1 - at); L = add(L, mul(s, w)); dep += w * x; wsum += w; T *= at; x += st;
     }
+    if (T < .6f) BLOCKED = 1;
     if (wsum > 0) { V Tc; V in = air(o, d, dep / wsum, 10, &Tc); Lsky = add(mul(Lsky, T), add(had(Tc, L), mul(in, 1 - T))); }
   }
   return Lsky;
@@ -292,16 +295,20 @@ int main(int argc, char **argv) {
   LOW = add(mul(SUNC, .32f * fmaxf(SUN.z, .06f)), mul(AMB, .5f));  // light thrown back up by snow and cloud
   V o = v(S.cx, S.cy, S.cz), f = v(sinf(yaw) * cosf(pi), cosf(yaw) * cosf(pi), sinf(pi)), r = v(cosf(yaw), -sinf(yaw), 0), u = v(-sinf(yaw) * sinf(pi), -cosf(yaw) * sinf(pi), cosf(pi)); float k = tanf(S.fov * R / 2);
   o.z = fmaxf(o.z, tex(H, o.x, o.y) + .25f);
-  V *img = malloc(sizeof(V) * W * Hh);
+  V *img = malloc(sizeof(V) * W * Hh); unsigned char *solid = calloc(W, Hh);
 #pragma omp parallel for schedule(dynamic, 2)
   for (int j = 0; j < Hh; j++) for (int i = 0; i < W; i++) {
     uint32_t sd = hash3(i, j, 3) | 1; V c = {0, 0, 0};
     for (int s = 0; s < SS * SS; s++) { float x = ((i + (s % SS + .5f) / SS) / W * 2 - 1) * k, y = (1 - (j + (s / SS + .5f) / SS) / Hh * 2) * k * Hh / W;
       V q = trace(o, norm(add(f, add(mul(r, x), mul(u, y)))), &sd); float m = fmaxf(q.x, fmaxf(q.y, q.z)); if (m > 60) q = mul(q, 60 / m); c = add(c, q); }
+    solid[j * W + i] = BLOCKED;
     img[j * W + i] = mul(c, 1.f / (SS * SS));
   }
   double lg = 0; for (int i = 0; i < W * Hh; i++) lg += logf(1e-4f + dot(img[i], v(.2126f, .7152f, .0722f))); float ex = S.exposure * .25f / expf(lg / (W * Hh));
   FILE *out = fopen(argv[1], "wb"); fprintf(out, "PF\n%d %d\n-1.0\n", W, Hh);
   for (int j = Hh - 1; j >= 0; j--) for (int i = 0; i < W; i++) { V c = mul(img[j * W + i], ex); if (S.night > 0) c = had(c, v(.42f, .62f, 1.05f));  /* moonlight, as eyes see it */ fwrite(&c, 4, 3, out); }
-  fclose(out); return 0;
+  fclose(out);
+  // The skyline: how far down open sky reaches, at 161 places across.
+  for (int k = 0; k <= 160; k++) { int i = k * (W - 1) / 160, j = 0; while (j < Hh && !solid[j * W + i]) j++; printf("%.4f ", j / (float)Hh); }
+  puts(""); return 0;
 }

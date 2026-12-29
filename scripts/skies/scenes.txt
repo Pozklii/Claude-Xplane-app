@@ -1,8 +1,0 @@
-The options shown so far, one per line: name, then the settings for render.py.
-
-A seed=2 el=3.2 az=165 cz=3.9 cover=.74 top=2.9 pitch=-5 fov=48 snow=1.8 haze=.45
-B seed=4 el=5 az=-28 cz=4.0 cover=.8 top=2.9 pitch=-5 fov=50 cirrus=.6 haze=.5
-C seed=5 el=32 az=100 cz=4.3 cover=.76 top=3 pitch=-5 fov=50 cirrus=.3 haze=.7
-D seed=6 el=24 az=-110 cz=4.2 cover=.76 top=2.9 pitch=-2 fov=50 cirrus=.2 night=1 exposure=.5 haze=.6
-E seed=2 el=11 az=70 cz=4.4 cover=.76 top=3.6 pitch=-4 fov=52 scale=4.4 haze=.6
-F seed=7 el=7 az=-65 cz=4 cover=.7 top=3 pitch=-5 fov=46 snow=1.7 haze=.6
