@@ -1,6 +1,6 @@
 "use client";
 
-import { geoOrthographic, geoPath } from "d3-geo";
+import { geoGraticule, geoOrthographic, geoPath } from "d3-geo";
 import { useEffect, useRef } from "react";
 import { landShapes } from "./land-shapes";
 import {
@@ -30,15 +30,18 @@ const DRAW_MS = 900;
 const FLIGHT_MS = 3600;
 const RAD = Math.PI / 180;
 // How much of the globe's width a zoomed-in route spans, and the furthest
-// it zooms in (enough for a hop of a few dozen miles).
+// it zooms in: a view some 700 miles across, so even a hop of a few dozen
+// miles has coasts and country around it to show where it is.
 const ROUTE_SPAN = 0.55;
-const MAX_ZOOM = 40;
+const MAX_ZOOM = 10;
 
 // Under the satellite imagery, until its tiles arrive (or if they can't):
-// the earlier flat style's seas, and land left clear over the page's dark
-// ground.
-const WATER = "rgb(158, 189, 255)";
-const LAND = "#020304";
+// a plain map in natural colours, with lines of latitude and longitude so
+// that it reads as a globe even with no coast in view.
+const WATER = "#2f5d86";
+const LAND = "#6f8159";
+const COAST = "rgba(236, 240, 220, 0.55)";
+const GRID = "rgba(255, 255, 255, 0.16)";
 
 let land: GeoJSON.MultiPolygon | null = null;
 
@@ -67,7 +70,7 @@ function slerp(a: Vec, b: Vec, t: number): Vec {
 const ease = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
 // A small globe for the landing page's example-flight tour, in the Flight
-// Map's style (light blue seas, dark land), the current flight's route as a
+// Map's satellite imagery, the current flight's route as a
 // glowing great-circle arc between its two airports, drawn in as each
 // flight arrives, then filling in brightly from the departure airport over
 // and over, like the flight's progress. The globe turns (and zooms) to face
@@ -225,6 +228,14 @@ export function MiniGlobe({
       ctx.beginPath();
       shape(land);
       ctx.fill();
+      ctx.strokeStyle = COAST;
+      ctx.lineWidth = 0.7 * dpr;
+      ctx.stroke();
+      const spacing = zoom > 5 ? 2 : zoom > 2 ? 5 : 15;
+      ctx.strokeStyle = GRID;
+      ctx.beginPath();
+      shape(geoGraticule().step([spacing, spacing])());
+      ctx.stroke();
       // The imagery over them, wherever it has arrived. Closer tiles are
       // only fetched once the globe has finished turning (until then, the
       // nearest lower level's stand in), rather than at every zoom level

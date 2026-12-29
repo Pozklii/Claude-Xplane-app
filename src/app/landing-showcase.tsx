@@ -110,7 +110,6 @@ function Showcase({
         airports,
         routes,
         recentRouteKeys: flights.map((flight) => flight.routeKey),
-        recentNoteKeys: flights.flatMap((flight) => flight.noteKeys),
         today: localToday(),
       });
       setFlights([...flights.slice(-(EXAMPLE_HISTORY_SIZE - 1)), next]);
@@ -169,6 +168,7 @@ function Showcase({
             arcColor={DEFAULT_ARC_COLOR}
             showThumbnail={false}
             closable={false}
+            showNotes={false}
             aside={
               selectedArc && (
                 <MiniGlobe

@@ -2,31 +2,25 @@
 // airlines on routes they're well known for, with aircraft types they
 // typically fly there, plus a handful of private/general-aviation hops
 // (no airline). The generator (./generate.ts) draws from this endlessly,
-// randomizing direction, aircraft, date, notes and flight time, so the
+// randomizing direction, aircraft, date and flight time, so the
 // flights themselves are fictional even where the airline and route are
 // real. Schedules and fleets change — this is illustrative, not a
 // timetable.
 
 export type AircraftClass =
-  | "widebody"
-  | "narrowbody"
-  | "regional"
-  | "turboprop"
-  | "bizjet"
-  | "piston";
+  "widebody" | "narrowbody" | "regional" | "turboprop" | "bizjet" | "piston";
 
-// Typical cruise speed (knots true airspeed) and cruise altitude band, in
-// hundreds of feet — used to estimate flight time and write notes.
+// Typical cruise speed (knots true airspeed), used to estimate flight time.
 export const AIRCRAFT_CLASSES: Record<
   AircraftClass,
-  { cruiseKts: number; altitude: [number, number]; overheadHours: number }
+  { cruiseKts: number; overheadHours: number }
 > = {
-  widebody: { cruiseKts: 488, altitude: [340, 410], overheadHours: 0.45 },
-  narrowbody: { cruiseKts: 450, altitude: [320, 390], overheadHours: 0.4 },
-  regional: { cruiseKts: 440, altitude: [300, 370], overheadHours: 0.35 },
-  turboprop: { cruiseKts: 280, altitude: [180, 260], overheadHours: 0.3 },
-  bizjet: { cruiseKts: 420, altitude: [390, 450], overheadHours: 0.3 },
-  piston: { cruiseKts: 170, altitude: [60, 120], overheadHours: 0.2 },
+  widebody: { cruiseKts: 488, overheadHours: 0.45 },
+  narrowbody: { cruiseKts: 450, overheadHours: 0.4 },
+  regional: { cruiseKts: 440, overheadHours: 0.35 },
+  turboprop: { cruiseKts: 280, overheadHours: 0.3 },
+  bizjet: { cruiseKts: 420, overheadHours: 0.3 },
+  piston: { cruiseKts: 170, overheadHours: 0.2 },
 };
 
 export const AIRCRAFT: Record<string, AircraftClass> = {

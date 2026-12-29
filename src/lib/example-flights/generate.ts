@@ -2,7 +2,6 @@ import { distanceNm } from "@/lib/geo";
 import type { GlobeArc, GlobePoint } from "@/app/flights/flight-globe";
 import type { FlightDetails } from "@/app/flights/selected-flight-card";
 import { isoDaysBefore, isoDaysBetween } from "@/lib/dates";
-import { writeNotes } from "./notes";
 import {
   AIRCRAFT,
   AIRCRAFT_CLASSES,
@@ -23,8 +22,6 @@ export type ExampleFlight = {
   /** Days before "today" this flight is dated — kept so the client can
    * re-date flights seeded on the server against the viewer's own today. */
   daysAgo: number;
-  /** Note templates used (see ./notes), so later flights can avoid them. */
-  noteKeys: string[];
   arc: GlobeArc;
   points: [GlobePoint, GlobePoint];
   details: FlightDetails;
@@ -69,8 +66,7 @@ export function exampleFlightDate(today: string, daysAgo: number) {
  * one of the aircraft that airline flies on it, a date any day from
  * X-Plane 12's release to `today` (possibly `today` itself), a flight
  * time estimated from the real great-circle distance and the aircraft's
- * cruise speed, and a couple of generated notes. Endless — call it as
- * often as needed. Avoids repeating any route listed in `recentRouteKeys`
+ * cruise speed. Endless — call it as often as needed. Avoids repeating any route listed in `recentRouteKeys`
  * where it can.
  */
 export function generateExampleFlight({
@@ -78,7 +74,6 @@ export function generateExampleFlight({
   airports,
   routes,
   recentRouteKeys = [],
-  recentNoteKeys = [],
   today,
   rng = Math.random,
 }: {
@@ -86,8 +81,6 @@ export function generateExampleFlight({
   airports: Record<string, ExampleAirport>;
   routes: ExampleRoute[];
   recentRouteKeys?: string[];
-  /** Note templates the flights already on screen used. */
-  recentNoteKeys?: string[];
   /** "YYYY-MM-DD" the dates count back from (0 days ago = this day). */
   today: string;
   rng?: Rng;
@@ -113,9 +106,6 @@ export function generateExampleFlight({
         between(0.94, 1.06, rng) *
         10,
     ) / 10;
-  const altitude = Math.round(
-    between(performance.altitude[0], performance.altitude[1], rng),
-  );
 
   const point = (airport: ExampleAirport): GlobePoint => ({
     code: airport.code,
@@ -127,19 +117,6 @@ export function generateExampleFlight({
   const maxDaysAgo = Math.max(0, isoDaysBetween(XPLANE_12_RELEASE, today));
   const daysAgo = Math.floor(rng() * (maxDaysAgo + 1));
   const date = exampleFlightDate(today, daysAgo);
-  const notes = writeNotes(
-    {
-      from: from.city,
-      to: to.city,
-      altitude,
-      hours,
-      highLatitude: Math.max(Math.abs(from.lat), Math.abs(to.lat)) > 55,
-      lowAndSlow: ["turboprop", "piston"].includes(AIRCRAFT[aircraft]),
-      airliner: route.airline !== null,
-      rng,
-    },
-    recentNoteKeys,
-  );
 
   // Gate and runway times: a departure off the gate in the day's
   // usual hours (every 5 minutes), a taxi out to takeoff, and a taxi in
@@ -160,7 +137,6 @@ export function generateExampleFlight({
     id,
     routeKey,
     daysAgo,
-    noteKeys: notes.keys,
     points: [point(from), point(to)],
     arc: {
       id,
@@ -181,7 +157,7 @@ export function generateExampleFlight({
       hours,
       distanceNm: distance,
       times: { departure, takeoff, landing, arrival },
-      notes: notes.text,
+      notes: null,
       thumbnailUrl: null,
       customThumbnailPath: null,
       images: [],

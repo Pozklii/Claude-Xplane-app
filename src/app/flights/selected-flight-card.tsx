@@ -104,6 +104,7 @@ export function SelectedFlightCard({
   userId,
   showThumbnail = true,
   closable = true,
+  showNotes = true,
   emptyHint = "Select a flight to see its details.",
   prominent = false,
   mapLink = false,
@@ -115,6 +116,7 @@ export function SelectedFlightCard({
   userId?: string;
   showThumbnail?: boolean;
   closable?: boolean;
+  showNotes?: boolean;
   emptyHint?: React.ReactNode;
   /** The flights page's version: bigger, with the airline (its logo large)
    * heading the card and a glow in the route colour, so the selected
@@ -366,20 +368,26 @@ export function SelectedFlightCard({
         )}
       </p>
 
-      <section
-        className={`${styles.reveal} flex flex-col gap-1`}
-        style={{ "--i": 3 } as React.CSSProperties}
-      >
-        <h3 className={styles.label}>Notes</h3>
-        {flight.notes ? (
-          <p className={`${styles.notes} text-sm`}>{flight.notes}</p>
-        ) : (
-          <p className={`${styles.soft} text-sm`}>No notes for this flight.</p>
-        )}
-        {flight.weather && (
-          <p className={`${styles.soft} text-xs`}>Weather: {flight.weather}</p>
-        )}
-      </section>
+      {showNotes && (
+        <section
+          className={`${styles.reveal} flex flex-col gap-1`}
+          style={{ "--i": 3 } as React.CSSProperties}
+        >
+          <h3 className={styles.label}>Notes</h3>
+          {flight.notes ? (
+            <p className={`${styles.notes} text-sm`}>{flight.notes}</p>
+          ) : (
+            <p className={`${styles.soft} text-sm`}>
+              No notes for this flight.
+            </p>
+          )}
+          {flight.weather && (
+            <p className={`${styles.soft} text-xs`}>
+              Weather: {flight.weather}
+            </p>
+          )}
+        </section>
+      )}
 
       {mapLink && (
         <Link

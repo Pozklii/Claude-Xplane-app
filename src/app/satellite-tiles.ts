@@ -25,8 +25,19 @@ export function onTileLoad(listener: () => void) {
   };
 }
 
-function request(z: number, x: number, y: number, key: string) {
+// How often a tile that fails is asked for, waiting longer each time.
+const ATTEMPTS = 4;
+
+function request(z: number, x: number, y: number, key: string, attempt = 1) {
   tiles.set(key, "loading");
+  const failed = () => {
+    tiles.set(key, "failed");
+    if (attempt < ATTEMPTS)
+      window.setTimeout(
+        () => request(z, x, y, key, attempt + 1),
+        1000 * 2 ** (attempt - 1),
+      );
+  };
   const image = new Image();
   // Esri serves its tiles with CORS headers, so their pixels can be read.
   image.crossOrigin = "anonymous";
@@ -40,12 +51,14 @@ function request(z: number, x: number, y: number, key: string) {
       ctx.drawImage(image, 0, 0, TILE, TILE);
       tiles.set(key, ctx.getImageData(0, 0, TILE, TILE).data);
     } catch {
-      tiles.set(key, "failed");
+      failed();
+      return;
     }
     for (const listener of listeners) listener();
   };
-  image.onerror = () => tiles.set(key, "failed");
-  image.src = tileUrl(z, x, y);
+  image.onerror = failed;
+  // A retry skips the browser's cache, in case that holds a bad copy.
+  image.src = tileUrl(z, x, y) + (attempt > 1 ? `?retry=${attempt}` : "");
 }
 
 function tile(z: number, x: number, y: number, load: boolean) {
