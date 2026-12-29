@@ -30,7 +30,7 @@
 
 /* The landing page's golden-hour theme, layered on .page (whose tokens the
    flights page keeps): a steel-blue sky warmed by a low sun just off the
-   top-left corner, sun-lit cumulus, soft light shafts, and a gold engine.
+   top-left corner, sun-lit cumulus, and soft light shafts.
    The sky is pre-rendered (public/sky/, drawn by the same procedural cloud
    code the design was mocked up with) rather than generated in the browser,
    which would cost a noticeable pause on slower devices; only the light
@@ -98,7 +98,7 @@
 /* The fractal-flame backgrounds (one picked at random per visit; see
    page.tsx): each a pre-rendered flame over its own dark ground, slowly
    turning and zooming a little (oversized so its edges never show), dimmed
-   so the engine and text stay readable, under twinkling motes orbiting the
+   so the text stays readable, under twinkling motes orbiting the
    middle (flame-motes.tsx). */
 .flameSky {
   position: absolute;
@@ -187,9 +187,6 @@
   width: 100%;
   height: 100%;
 }
-.engineBox.openView {
-  aspect-ratio: 2;
-}
 @media (min-width: 1100px) {
   .sceneView::after {
     background: linear-gradient(
@@ -210,19 +207,9 @@
   text-shadow: 0 1px 14px rgba(40, 20, 30, 0.5);
 }
 
-/* The engine animation's canvas covers the hero (see engine-fx.ts); the
-   engine itself is centred on .engineBox (see .heroGrid). */
-.engineCanvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  pointer-events: none;
-}
 /* The hero's layout (see landing-showcase.tsx). On a narrow screen, one
-   centred column: heading, engine, example-flight card, feature blurbs. On
-   a wide one, the engine in the middle of the screen, the heading (with
+   centred column: heading, open view, example-flight card, feature blurbs. On
+   a wide one, an open view in the middle of the screen, the heading (with
    signing in and the app's sections) and the feature blurbs to its left,
    and the example-flight tour on its own to its right, all within the
    first screenful. */
@@ -231,15 +218,12 @@
   --hero-text-align: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "header" "engine" "tour" "features";
+  grid-template-areas: "header" "view" "tour" "features";
   justify-items: center;
   gap: 1.5rem;
 }
 .heroHeader {
   grid-area: header;
-}
-.heroEngine {
-  grid-area: engine;
 }
 .heroTour {
   grid-area: tour;
@@ -259,35 +243,28 @@
   text-align: var(--hero-text-align);
   gap: 0.75rem;
 }
-.engineBox {
+.openView {
+  grid-area: view;
   width: min(88vw, 420px);
-  aspect-ratio: 1;
+  aspect-ratio: 2;
   pointer-events: none;
 }
-/* Where the engine can't be drawn live (no WebGL): a picture of it. */
-.engineStill {
-  background: url("/sky/engine.webp") center / contain no-repeat;
-  transform: scale(1.5);
-}
 @media (min-width: 1100px) {
-  /* One screenful, with nothing to scroll to: the engine centred, and
+  /* One screenful, with nothing to scroll to: the open view centred, and
      shrinking on shorter screens. */
   .heroGrid {
     --hero-align: flex-start;
     --hero-text-align: left;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas:
-      "header engine tour"
-      "features engine tour";
+      "header view tour"
+      "features view tour";
     justify-items: stretch;
     column-gap: 2rem;
     row-gap: 2.5rem;
   }
   .heroHeader {
     align-self: end;
-  }
-  .heroEngine {
-    align-self: center;
   }
   .heroTour {
     align-self: center;
@@ -303,7 +280,8 @@
   .heroFeatures > div {
     grid-template-columns: minmax(0, 1fr);
   }
-  .engineBox {
+  .openView {
+    aspect-ratio: 1;
     width: min(480px, 31vw, calc(100vh - 160px));
   }
 }

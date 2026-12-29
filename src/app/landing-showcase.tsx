@@ -31,14 +31,13 @@ const noopSubscribe = () => () => {};
 
 // The landing page hero's layout and example-flight tour: the heading
 // (with signing in and the app's sections) and the feature blurbs on the
-// left, the engine animation's anchor in the middle, and the tour, a
+// left, an open view of the background in the middle, and the tour, a
 // summary card for the current example flight, on its own on the right; on
-// a narrow screen, stacked as heading, engine, tour, blurbs. Every few seconds the tour generates a new example flight (see
+// a narrow screen, stacked as heading, open view, tour, blurbs. Every few seconds the tour generates a new example flight (see
 // generateExampleFlight: endless, from real airline routes) and shows it on
 // the card, until the visitor pauses it.
 export function LandingShowcase(props: {
   header: React.ReactNode;
-  engine: React.ReactNode;
   features: React.ReactNode;
   airports: Record<string, ExampleAirport>;
   initial: ExampleFlight[];
@@ -52,13 +51,11 @@ export function LandingShowcase(props: {
 
 function Showcase({
   header,
-  engine,
   features,
   airports,
   initial,
 }: {
   header: React.ReactNode;
-  engine: React.ReactNode;
   features: React.ReactNode;
   airports: Record<string, ExampleAirport>;
   initial: ExampleFlight[];
@@ -133,7 +130,7 @@ function Showcase({
           component sitting beside siblings here otherwise trips React's
           missing-"key" warning. */}
       <div className={styles.heroHeader}>{header}</div>
-      <div className={styles.heroEngine}>{engine}</div>
+      <div className={styles.openView} aria-hidden="true" />
 
       <div className={`${styles.heroTour} flex flex-col gap-3`}>
         <div className="flex items-center justify-between gap-3">

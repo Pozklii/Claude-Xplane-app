@@ -2,7 +2,6 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AppButtons } from "./app-links";
 import { buildExampleShowcase } from "./example-flights";
-import { EngineCanvas } from "./engine-canvas";
 import { FlameMotes } from "./flame-motes";
 import { FLAME_LIBRARY } from "./flame-library";
 import { LandingShowcase } from "./landing-showcase";
@@ -31,8 +30,8 @@ const features = [
 // The page's background: on each visit, one picked at random from a library
 // of fractal flames, each grown from a random seed (no picture involved) and
 // rendered ahead of time in fine detail (flame-library.ts, made by
-// scripts/flames/render.py), slowly drifting under motes in its colours,
-// with the 3D engine in front. ?bg=<number> shows a particular one,
+// scripts/flames/render.py), slowly drifting under motes in its colours.
+// ?bg=<number> shows a particular one,
 // ?bg=golden the golden-hour sky, and ?bg=<a name in sky-scenes.ts> a
 // simulated mountain sky with live air traffic.
 function randomBackground() {
@@ -101,8 +100,6 @@ export default async function Home(props: PageProps<"/">) {
         </>
       )}
       <main className={styles.hero}>
-        {!scene && <EngineCanvas />}
-
         <div
           className={`${styles.content} mx-auto w-full max-w-[1400px] px-6 py-8 min-[1100px]:py-4`}
         >
@@ -145,16 +142,6 @@ export default async function Home(props: PageProps<"/">) {
                   </div>
                 ))}
               </div>
-            }
-            engine={
-              // Where the engine animation sits; it's drawn on the canvas
-              // above, which covers the whole hero so its exhaust can
-              // stream across. With a mountain sky, a clear view instead.
-              <div
-                className={`${styles.engineBox} ${scene ? styles.openView : ""}`}
-                data-engine-anchor
-                aria-hidden="true"
-              />
             }
           />
         </div>
