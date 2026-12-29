@@ -118,3 +118,28 @@ export function runwayNames(code: string) {
   const extra = airport?.ident ? details[airport.ident] : undefined;
   return (extra?.runways ?? []).map((runway) => runway.name);
 }
+
+/** How prominent an airport is, for ranking search results: about 0 (a
+ * heliport) to 100 (a big airport with airline flights). */
+export function airportSize(ident: string | null) {
+  const extra = ident ? details[ident] : undefined;
+  if (!extra) return 0;
+  const size =
+    { large_airport: 70, medium_airport: 35, small_airport: 10 }[extra.type] ??
+    0;
+  return size + (extra.scheduledService ? 30 : 0);
+}
+
+/** What a flight plan file needs of an airport: the identifier X-Plane
+ * knows it by (ICAO, or its local code) and where it is. */
+export function flightPlanAirport(code: string) {
+  const airport = findAirport(code);
+  if (!airport) return null;
+  const extra = airport.ident ? details[airport.ident] : undefined;
+  return {
+    ident: extra?.icao ?? airport.ident ?? airport.code,
+    elevationFt: extra?.elevationFt ?? 0,
+    lat: airport.lat,
+    lon: airport.lon,
+  };
+}

@@ -1,6 +1,6 @@
 import "server-only";
 import { findAirline } from "@/lib/airlines";
-import { findAirport } from "@/lib/airports";
+import { canonicalCode, findAirport } from "@/lib/airports";
 import { countryName } from "@/lib/countries";
 import { routePairKey } from "./planner-data";
 
@@ -39,7 +39,7 @@ export function summarizeFlying(flights: LoggedFlight[]) {
     const to = findAirport(flight.arrival);
     for (const airport of [from, to]) {
       if (!airport) continue;
-      airportCodes.push(airport.code);
+      airportCodes.push(canonicalCode(airport.code));
       if (airport.country) {
         countries.set(
           airport.country,

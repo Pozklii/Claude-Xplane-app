@@ -26,12 +26,14 @@ export function FlightMedia({
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"uploading" | "removing" | null>(null);
+  // The file whose × was pressed, waiting for a yes.
+  const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
-    setBusy(true);
+    setBusy("uploading");
     setError(null);
     const supabase = createClient();
 
@@ -47,24 +49,25 @@ export function FlightMedia({
       }
     }
 
-    setBusy(false);
+    setBusy(null);
     if (inputRef.current) inputRef.current.value = "";
     router.refresh();
   }
 
   async function handleDelete(path: string) {
-    setBusy(true);
+    setBusy("removing");
     setError(null);
     const supabase = createClient();
     const { error: deleteError } = await supabase.storage
       .from("flight-media")
       .remove([path]);
 
-    setBusy(false);
+    setBusy(null);
     if (deleteError) {
       setError(deleteError.message);
       return;
     }
+    setRemoving(null);
     router.refresh();
   }
 
@@ -75,7 +78,7 @@ export function FlightMedia({
           {items.map((item) => (
             <div
               key={item.path}
-              className="group relative h-20 w-20 overflow-hidden rounded-lg border border-black/[.08] bg-zinc-100 dark:border-white/[.145] dark:bg-zinc-900"
+              className="m-pop group relative h-24 w-24 overflow-hidden rounded-lg border border-black/[.08] bg-zinc-100 dark:border-white/[.145] dark:bg-zinc-900"
             >
               {item.kind === "image" ? (
                 <a href={item.url} target="_blank" rel="noopener noreferrer">
@@ -102,15 +105,45 @@ export function FlightMedia({
                   {item.name}
                 </a>
               )}
-              <button
-                type="button"
-                onClick={() => handleDelete(item.path)}
-                disabled={busy}
-                aria-label={`Remove ${item.name}`}
-                className="absolute right-0.5 top-0.5 hidden h-5 w-5 items-center justify-center rounded-full bg-black/70 text-xs text-white group-hover:flex disabled:opacity-60"
-              >
-                &times;
-              </button>
+              {removing === item.path ? (
+                <div
+                  role="group"
+                  aria-label={`Remove ${item.name}?`}
+                  className="m-fade absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/80 text-xs text-white"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(item.path)}
+                    disabled={busy !== null}
+                    className="rounded-full bg-red-600 px-3 py-1 font-medium hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {busy === "removing" ? "Removing…" : "Remove"}
+                  </button>
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setRemoving(null)}
+                    disabled={busy !== null}
+                    className="rounded-full px-3 py-1 hover:bg-white/15"
+                  >
+                    Keep
+                  </button>
+                </div>
+              ) : (
+                // Always there on a touch screen; with a mouse, on pointing
+                // at the picture (or tabbing to the button).
+                <button
+                  type="button"
+                  onClick={() => setRemoving(item.path)}
+                  disabled={busy !== null}
+                  aria-label={`Remove ${item.name}`}
+                  className="absolute right-0 top-0 flex h-9 w-9 items-start justify-end p-1 focus-visible:opacity-100 disabled:opacity-60 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-sm leading-none text-white">
+                    &times;
+                  </span>
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -122,18 +155,21 @@ export function FlightMedia({
           type="file"
           accept="image/*,video/*"
           multiple
-          disabled={busy}
+          disabled={busy !== null}
           onChange={(e) => handleFiles(e.target.files)}
           className="text-xs text-zinc-600 file:mr-2 file:rounded-full file:border file:border-black/[.08] file:bg-white file:px-2 file:py-1 file:text-xs file:font-medium file:text-black dark:text-zinc-400 dark:file:border-white/[.145] dark:file:bg-zinc-950 dark:file:text-zinc-50"
         />
-        {busy && (
-          <span className="text-xs text-zinc-500 dark:text-zinc-500">
-            Uploading…
-          </span>
+        {busy === "uploading" && (
+          <span className="m-fade text-xs text-zinc-500">Uploading…</span>
         )}
       </div>
       {error && (
-        <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+        <p
+          role="alert"
+          className="m-shake text-xs text-red-600 dark:text-red-400"
+        >
+          {error}
+        </p>
       )}
     </div>
   );

@@ -33,22 +33,36 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
+  const { pathname, search, searchParams } = request.nextUrl;
+
+  // An emailed link whose own address isn't on Supabase's list of allowed
+  // ones comes back to the front page instead: pass it on to the page that
+  // handles it.
+  if (
+    pathname === "/" &&
+    (searchParams.has("code") || searchParams.has("error_code"))
+  ) {
+    return redirectWithCookies(
+      new URL(`/auth/confirm${search}`, request.url),
+      response,
+    );
+  }
+
   // Whole path segments only: "/log" mustn't also catch "/login".
   const isProtected = PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 
   // Signed in, the Flight Map is home: the bare landing page sends you
-  // there. (With a query, e.g. a background preview like ?bg=ember, the
+  // there. (With a query, e.g. a background preview like ?bg=golden, the
   // landing page still shows.)
-  if (pathname === "/" && user && !request.nextUrl.search) {
+  if (pathname === "/" && user && !search) {
     return redirectWithCookies(new URL("/flights", request.url), response);
   }
 
   if (isProtected && !user) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", pathname);
+    loginUrl.searchParams.set("next", `${pathname}${search}`);
     return NextResponse.redirect(loginUrl);
   }
 

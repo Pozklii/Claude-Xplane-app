@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
+import { submitForm } from "@/lib/submit-form";
+import { FormError } from "../form-message";
 import { savePreferences } from "./actions";
 
 const inputClass =
@@ -20,7 +22,11 @@ export function FavouritesForm({
   const [state, action, pending] = useActionState(savePreferences, undefined);
 
   return (
-    <form action={action} className="flex flex-col gap-2">
+    <form
+      action={action}
+      onSubmit={submitForm(action)}
+      className="flex flex-col gap-2"
+    >
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <input
           name="favouriteAirline"
@@ -58,13 +64,9 @@ export function FavouritesForm({
           <option key={name} value={name} />
         ))}
       </datalist>
-      {state?.error && (
-        <p className="text-sm text-red-600 dark:text-red-400">
-          Couldn&apos;t save: {state.error}
-        </p>
-      )}
+      <FormError state={state} prefix="Couldn't save: " />
       {state?.saved && !pending && (
-        <p className="text-sm text-emerald-700 dark:text-emerald-400">
+        <p className="m-pop text-sm text-emerald-700 dark:text-emerald-400">
           Favourites saved.
         </p>
       )}

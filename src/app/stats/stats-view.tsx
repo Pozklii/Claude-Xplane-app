@@ -1,6 +1,8 @@
 import { formatDate, formatDuration } from "@/lib/dates";
 import type { FlightStats } from "@/lib/flight-stats";
+import { CountUpAs } from "../count-up";
 import { Flag } from "../flights/flag";
+import { Reveal } from "../reveal";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 const hoursText = (h: number) =>
@@ -39,16 +41,17 @@ export function StatsView({
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {(
           [
-            ["Flights", fmt(totals.flights)],
-            ["Hours", hoursText(totals.hours)],
-            ["Distance", `${fmt(totals.nm)} nm`],
-            ["Countries", fmt(totals.countries)],
-            ["Continents", `${totals.continents.length} of 6`],
+            ["Flights", totals.flights, "whole"],
+            ["Hours", totals.hours, "hours"],
+            ["Distance", totals.nm, "nm"],
+            ["Countries", totals.countries, "whole"],
+            ["Continents", totals.continents.length, "whole"],
           ] as const
-        ).map(([label, value]) => (
+        ).map(([label, value, as], i) => (
           <div
             key={label}
-            className="flex flex-col gap-1 rounded-xl bg-zinc-50 px-4 py-3 dark:bg-zinc-900/60"
+            style={{ "--i": i } as React.CSSProperties}
+            className="m-rise flex flex-col gap-1 rounded-xl bg-zinc-50 px-4 py-3 dark:bg-zinc-900/60"
           >
             <dt
               className={`text-xs font-medium uppercase tracking-wide ${muted}`}
@@ -56,21 +59,22 @@ export function StatsView({
               {label}
             </dt>
             <dd className="text-2xl font-semibold tabular-nums text-black dark:text-zinc-50">
-              {value}
+              <CountUpAs value={value} as={as} />
+              {label === "Continents" && " of 6"}
             </dd>
           </div>
         ))}
       </dl>
 
-      <section className={card} aria-labelledby="stats-monthly">
+      <Reveal as="section" className={card} aria-labelledby="stats-monthly">
         <h2 id="stats-monthly" className={heading}>
           Hours per month
         </h2>
         <MonthlyChart months={stats.monthly} />
-      </section>
+      </Reveal>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <section className={card} aria-labelledby="stats-aircraft">
+        <Reveal as="section" className={card} aria-labelledby="stats-aircraft">
           <h2 id="stats-aircraft" className={heading}>
             Most-flown aircraft
           </h2>
@@ -82,8 +86,8 @@ export function StatsView({
               text: `${hoursText(a.hours)} · ${a.flights} flight${a.flights === 1 ? "" : "s"}`,
             }))}
           />
-        </section>
-        <section className={card} aria-labelledby="stats-airports">
+        </Reveal>
+        <Reveal as="section" className={card} aria-labelledby="stats-airports">
           <h2 id="stats-airports" className={heading}>
             Most-visited airports
           </h2>
@@ -101,10 +105,10 @@ export function StatsView({
               text: `${a.visits} visit${a.visits === 1 ? "" : "s"}`,
             }))}
           />
-        </section>
+        </Reveal>
       </div>
 
-      <section className={card} aria-labelledby="stats-records">
+      <Reveal as="section" className={card} aria-labelledby="stats-records">
         <h2 id="stats-records" className={heading}>
           Longest flights
         </h2>
@@ -146,9 +150,13 @@ export function StatsView({
             ) : null,
           )}
         </div>
-      </section>
+      </Reveal>
 
-      <section className={card} aria-labelledby="stats-achievements">
+      <Reveal
+        as="section"
+        className={card}
+        aria-labelledby="stats-achievements"
+      >
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="stats-achievements" className={heading}>
             Achievements
@@ -158,10 +166,11 @@ export function StatsView({
           </p>
         </div>
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {stats.achievements.map((a) => (
+          {stats.achievements.map((a, i) => (
             <li
               key={a.id}
-              className={`flex gap-3 rounded-xl border p-3 ${
+              style={{ "--i": i } as React.CSSProperties}
+              className={`m-rise flex gap-3 rounded-xl border p-3 ${
                 a.earned
                   ? "border-amber-400/60 bg-amber-50 dark:border-amber-400/40 dark:bg-amber-950/30"
                   : "border-black/[.06] dark:border-white/[.08]"
@@ -169,7 +178,7 @@ export function StatsView({
             >
               <span
                 aria-hidden="true"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                className={`m-pop flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
                   a.earned
                     ? "bg-amber-400 text-amber-950"
                     : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500"
@@ -186,7 +195,11 @@ export function StatsView({
                   strokeLinejoin="round"
                 >
                   {a.earned ? (
-                    <path d="M3.5 8.5l3 3 6-7" />
+                    <path
+                      d="M3.5 8.5l3 3 6-7"
+                      pathLength={1}
+                      className="m-draw"
+                    />
                   ) : (
                     <>
                       <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
@@ -214,7 +227,7 @@ export function StatsView({
             </li>
           ))}
         </ul>
-      </section>
+      </Reveal>
     </div>
   );
 }
@@ -304,7 +317,8 @@ function MonthlyChart({ months }: { months: FlightStats["monthly"] }) {
               {h > 0 && (
                 <path
                   d={`M${x},${top + plotH} V${yTop + r} Q${x},${yTop} ${x + r},${yTop} H${x + barW - r} Q${x + barW},${yTop} ${x + barW},${yTop + r} V${top + plotH} Z`}
-                  className="fill-[#2a78d6] transition-opacity group-hover:opacity-80 dark:fill-[#3987e5]"
+                  style={{ "--i": i } as React.CSSProperties}
+                  className="m-grow-y fill-[#2a78d6] transition-opacity group-hover:opacity-80 dark:fill-[#3987e5]"
                 />
               )}
               <text
@@ -376,7 +390,7 @@ function BarList({
   const max = Math.max(...items.map((item) => item.value), 1);
   return (
     <ol className="flex flex-col gap-3">
-      {items.map((item) => (
+      {items.map((item, i) => (
         <li key={item.key} className="flex flex-col gap-1">
           <div className="flex items-baseline justify-between gap-3 text-sm">
             <span className="min-w-0 truncate font-medium text-black dark:text-zinc-50">
@@ -388,8 +402,13 @@ function BarList({
           </div>
           <div className="h-2.5 w-full rounded-r bg-zinc-100 dark:bg-zinc-800/60">
             <div
-              className="h-full rounded-r-[4px] bg-[#2a78d6] dark:bg-[#3987e5]"
-              style={{ width: `${Math.max(2, (item.value / max) * 100)}%` }}
+              className="m-grow-x h-full rounded-r-[4px] bg-[#2a78d6] dark:bg-[#3987e5]"
+              style={
+                {
+                  width: `${Math.max(2, (item.value / max) * 100)}%`,
+                  "--i": i,
+                } as React.CSSProperties
+              }
             />
           </div>
         </li>

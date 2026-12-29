@@ -41,7 +41,11 @@ export function LogFilters({
     }
     const qs = params.toString();
     startTransition(() => {
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      router.replace(qs ? `${pathname}?${qs}` : pathname, {
+        scroll: false,
+        // The rows glide to their new places (FlightRow).
+        transitionTypes: ["log"],
+      });
     });
   };
 
@@ -51,7 +55,7 @@ export function LogFilters({
   const select = (
     key: "aircraft" | "airline" | "airport" | "year",
     label: string,
-    values: string[],
+    values: (string | { value: string; label: string })[],
   ) =>
     values.length > 0 && (
       <select
@@ -61,11 +65,15 @@ export function LogFilters({
         className={controlClass}
       >
         <option value="">Any {label.toLowerCase()}</option>
-        {values.map((value) => (
-          <option key={value} value={value}>
-            {value}
-          </option>
-        ))}
+        {values.map((each) => {
+          const { value, label } =
+            typeof each === "string" ? { value: each, label: each } : each;
+          return (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          );
+        })}
       </select>
     );
 

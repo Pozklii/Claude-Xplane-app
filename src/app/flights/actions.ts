@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { parseExtras, type FlightExtras } from "@/lib/flight-fields";
 import { createClient } from "@/lib/supabase/server";
+import { listFolder } from "./storage-files";
+import { thumbnailFolder } from "./thumbnail-path";
 
 export type FlightFormState =
   | { error: string; saved?: never; notice?: never }
-  | { saved?: true; notice?: string; error?: never }
+  | { saved: true; id?: string; notice?: string; error?: never }
   | undefined;
 
 /** A whole number 1–10, or undefined if the input isn't one. */
@@ -19,12 +21,15 @@ function parseRating(value: unknown) {
 }
 
 // Every page showing the user's flights or favourites: the Flight Map, the
-// Flight Log and the Flight Plan (its suggestions use both).
+// Flight Log, the Flight Plan (its suggestions use both) and Flight Stats.
 function revalidateFlightPages() {
   revalidatePath("/flights");
   revalidatePath("/log");
   revalidatePath("/plan");
+  revalidatePath("/stats");
 }
+
+const AIRPORT_CODE = /^[A-Z0-9-]{2,8}$/;
 
 /** Reads a logged flight's fields from the add/edit forms. */
 function parseFlight(formData: FormData) {
@@ -43,6 +48,13 @@ function parseFlight(formData: FormData) {
 
   if (!flownOn || !aircraft || !departure || !arrival || !hoursRaw) {
     return { error: "Fill in date, aircraft, route, and hours." } as const;
+  }
+
+  if (!AIRPORT_CODE.test(departure) || !AIRPORT_CODE.test(arrival)) {
+    return {
+      error:
+        "Give each airport by its code (like EGLL or LHR), or pick it from the list as you type.",
+    } as const;
   }
 
   const hours = Number(hoursRaw);
@@ -96,18 +108,22 @@ export async function addFlight(
   }
 
   const parsed = parseFlight(formData);
-  if ("error" in parsed) return { error: parsed.error };
+  if (parsed.error !== undefined) return { error: parsed.error };
 
   const insert = (withExtras: boolean) =>
-    supabase.from("flights").insert({
-      user_id: user.id,
-      ...parsed.row,
-      ...(withExtras ? parsed.extras : {}),
-    });
-  let { error } = await insert(true);
+    supabase
+      .from("flights")
+      .insert({
+        user_id: user.id,
+        ...parsed.row,
+        ...(withExtras ? parsed.extras : {}),
+      })
+      .select("id")
+      .single<{ id: string }>();
+  let { data, error } = await insert(true);
   let notice: string | undefined;
   if (missingColumn(error?.code)) {
-    ({ error } = await insert(false));
+    ({ data, error } = await insert(false));
     if (!error && hasExtras(parsed.extras)) notice = EXTRAS_NOT_SAVED;
   }
 
@@ -116,7 +132,7 @@ export async function addFlight(
   }
 
   revalidateFlightPages();
-  return notice ? { notice } : undefined;
+  return { saved: true, id: data?.id, notice };
 }
 
 /** Saves changes to one of the user's logged flights (the edit form). */
@@ -135,7 +151,7 @@ export async function updateFlight(
   }
 
   const parsed = parseFlight(formData);
-  if ("error" in parsed) return { error: parsed.error };
+  if (parsed.error !== undefined) return { error: parsed.error };
 
   const update = (withExtras: boolean) =>
     supabase
@@ -163,7 +179,11 @@ export async function updateFlight(
   return { saved: true, notice };
 }
 
-export async function deleteFlight(id: string) {
+/** Deletes a flight for good, with its photos and videos and its chosen
+ * thumbnail. */
+export async function deleteFlight(
+  id: string,
+): Promise<{ error: string } | undefined> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -173,18 +193,30 @@ export async function deleteFlight(id: string) {
     redirect("/login");
   }
 
-  const folder = `${user.id}/${id}`;
-  const { data: files } = await supabase.storage
-    .from("flight-media")
-    .list(folder);
+  const { data, error } = await supabase
+    .from("flights")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id");
+  if (error) return { error: error.message };
 
-  if (files && files.length > 0) {
-    await supabase.storage
-      .from("flight-media")
-      .remove(files.map((file) => `${folder}/${file.name}`));
+  // Its files after it: were the flight to stay (an error above), so would
+  // they.
+  if (data.length > 0) {
+    const folders = [`${user.id}/${id}`, thumbnailFolder(user.id, id)];
+    const files = await Promise.all(
+      folders.map(async (folder) =>
+        (await listFolder(supabase, folder)).map((name) => `${folder}/${name}`),
+      ),
+    );
+    const paths = files.flat();
+    for (let i = 0; i < paths.length; i += 1000) {
+      await supabase.storage
+        .from("flight-media")
+        .remove(paths.slice(i, i + 1000));
+    }
   }
-
-  await supabase.from("flights").delete().eq("id", id);
   revalidateFlightPages();
 }
 
@@ -218,9 +250,7 @@ export async function rateFlight(id: string, rating: number | null) {
 }
 
 export type PreferencesFormState =
-  | { error: string; saved?: never }
-  | { saved: true; error?: never }
-  | undefined;
+  { error: string; saved?: never } | { saved: true; error?: never } | undefined;
 
 export async function savePreferences(
   _prevState: PreferencesFormState,

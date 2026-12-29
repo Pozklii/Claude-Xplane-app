@@ -3,7 +3,10 @@
 import { useActionState, useId, useState } from "react";
 import { KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import type { FlightExtras } from "@/lib/flight-fields";
+import { submitForm } from "@/lib/submit-form";
+import { FormError } from "../form-message";
 import { updateFlight, type FlightFormState } from "./actions";
+import { AirportInput } from "./airport-input";
 import { FlightExtrasFields } from "./flight-extras-fields";
 
 /** What the edit form needs of a logged flight (see Flight). */
@@ -63,10 +66,10 @@ export function EditableFlight({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         {children}
         <div
-          className="flex shrink-0 gap-2 self-start"
+          className="flex flex-wrap gap-2 self-start"
           onClick={(event) => event.stopPropagation()}
         >
           <button
@@ -126,7 +129,11 @@ function EditFlightForm({
   );
 
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form
+      action={action}
+      onSubmit={submitForm(action)}
+      className="m-rise flex flex-col gap-3"
+    >
       <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
         Edit flight
       </h3>
@@ -146,25 +153,23 @@ function EditFlightForm({
         {field(
           "From",
           "departure",
-          <input
+          <AirportInput
             id={`${id}-departure`}
             name="departure"
             required
-            maxLength={8}
             defaultValue={flight.departure}
-            className={`${fieldClass} uppercase`}
+            className={fieldClass}
           />,
         )}
         {field(
           "To",
           "arrival",
-          <input
+          <AirportInput
             id={`${id}-arrival`}
             name="arrival"
             required
-            maxLength={8}
             defaultValue={flight.arrival}
-            className={`${fieldClass} uppercase`}
+            className={fieldClass}
           />,
         )}
         {field(
@@ -249,9 +254,7 @@ function EditFlightForm({
         </div>
       </div>
 
-      {state?.error && (
-        <p className="text-sm text-red-600 dark:text-red-400">{state.error}</p>
-      )}
+      <FormError state={state} />
 
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButton}>

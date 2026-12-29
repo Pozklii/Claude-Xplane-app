@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import { findAirline } from "@/lib/airlines";
-import { findAirport } from "@/lib/airports";
+import { airportCodes, canonicalCode, findAirport } from "@/lib/airports";
 import { countryName } from "@/lib/countries";
 import { formatDate } from "@/lib/dates";
 import { EXAMPLE_ROUTES } from "@/lib/example-flights/routes";
@@ -13,11 +13,12 @@ import {
   logFilterOptions,
   parseLogQuery,
 } from "@/lib/log-query";
-import { deleteFlight } from "../flights/actions";
 import { AirlineLogo } from "../flights/airline-logo";
+import { DeleteFlight } from "../flights/delete-flight";
 import { FavouritesForm } from "../flights/favourites-form";
 import { Flag } from "../flights/flag";
 import { EditableFlight } from "../flights/editable-flight";
+import { FlyAgainLinks } from "../flights/fly-again-links";
 import { FlightMedia } from "../flights/flight-media";
 import { FlightRow } from "../flights/flight-row";
 import { FlightsHeader } from "../flights/flights-header";
@@ -36,6 +37,20 @@ import { StopPropagation } from "../flights/stop-propagation";
 import styles from "../home.module.css";
 
 export const metadata = { title: "Flight Log · Flight World" };
+
+// How many flights to list at first, and to add with each "Show more".
+const PAGE_SIZE = 50;
+
+// An airport as the filter lists it: one entry however it was typed.
+function airportOption(code: string) {
+  const airport = findAirport(code);
+  return {
+    value: canonicalCode(code),
+    label: airport
+      ? `${airportCodes(code).join(" / ")} · ${airport.city || airport.name}`
+      : code,
+  };
+}
 
 // The Flight Log: logging new flights, the user's favourites and flying
 // summary, and the list of flights logged, with the picked flight's summary
@@ -66,12 +81,28 @@ export default async function LogPage(props: PageProps<"/log">) {
 
   // The search, filters and sort (see LogFilters), from the address.
   const query = parseLogQuery(searchParams);
-  const shownFlights = applyLogQuery(flights, query, (flight) =>
-    [flight.departure, flight.arrival].flatMap((code) => {
-      const airport = findAirport(code);
-      return airport ? [airport.city, airport.name] : [];
-    }),
+  const matching = applyLogQuery(
+    flights,
+    query,
+    (flight) =>
+      [flight.departure, flight.arrival].flatMap((code) => {
+        const airport = findAirport(code);
+        return airport
+          ? [airport.city, airport.name, ...airportCodes(code)]
+          : [];
+      }),
+    canonicalCode,
   );
+  if (query.airport) query.airport = canonicalCode(query.airport);
+  // A long log is listed a part at a time (?show=100…).
+  const show = Math.max(PAGE_SIZE, Math.floor(Number(searchParams.show)) || 0);
+  const shownFlights = matching.slice(0, show);
+  const moreParams = new URLSearchParams(
+    Object.entries(searchParams).flatMap(([key, value]) =>
+      typeof value === "string" ? [[key, value]] : [],
+    ),
+  );
+  moreParams.set("show", String(show + PAGE_SIZE));
 
   const flying = summarizeFlying(flights);
   const totals = flightTotals(flights);
@@ -125,6 +156,25 @@ export default async function LogPage(props: PageProps<"/log">) {
                   Download your log (CSV)
                 </a>
               )}
+              <Link
+                href="/log/import"
+                className={`${styles.featureText} inline-flex items-center gap-1.5 underline-offset-4 hover:underline`}
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 11V3M4.5 6 8 2.5 11.5 6M3 13.5h10" />
+                </svg>
+                Import flights (X-Plane or CSV)
+              </Link>
             </div>
           </FlightsHeader>
           {/* The picked flight's summary, centred under the heading (nothing
@@ -138,7 +188,10 @@ export default async function LogPage(props: PageProps<"/log">) {
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-12">
         <NewFlightForm />
 
-        <section className="flex flex-col gap-4 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]">
+        <section
+          className="m-rise flex flex-col gap-4 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
+          style={{ "--i": 2 } as React.CSSProperties}
+        >
           <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
             Your flying
           </h2>
@@ -248,8 +301,8 @@ export default async function LogPage(props: PageProps<"/log">) {
           {flights.length > 0 && (
             <LogFilters
               query={query}
-              options={logFilterOptions(flights)}
-              shown={shownFlights.length}
+              options={logFilterOptions(flights, airportOption)}
+              shown={matching.length}
               total={flights.length}
             />
           )}
@@ -285,14 +338,11 @@ export default async function LogPage(props: PageProps<"/log">) {
                 <EditableFlight
                   flight={flight}
                   actions={
-                    <form action={deleteFlight.bind(null, flight.id)}>
-                      <button
-                        type="submit"
-                        className="rounded-full border border-black/[.08] px-3 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-[#1a1a1a]"
-                      >
-                        Delete
-                      </button>
-                    </form>
+                    <DeleteFlight
+                      id={flight.id}
+                      name={`${flight.departure} to ${flight.arrival}`}
+                      files={mediaByFlight.get(flight.id)?.length ?? 0}
+                    />
                   }
                 >
                   <div className="flex min-w-0 flex-col gap-1">
@@ -344,6 +394,14 @@ export default async function LogPage(props: PageProps<"/log">) {
                         rating={flight.rating}
                       />
                     </StopPropagation>
+                    <StopPropagation>
+                      <FlyAgainLinks
+                        from={flight.departure}
+                        to={flight.arrival}
+                        airline={flight.airline}
+                        aircraft={flight.aircraft}
+                      />
+                    </StopPropagation>
                   </div>
                 </EditableFlight>
 
@@ -357,6 +415,17 @@ export default async function LogPage(props: PageProps<"/log">) {
               </FlightRow>
             );
           })}
+          {matching.length > shownFlights.length && (
+            <Link
+              href={`/log?${moreParams}`}
+              scroll={false}
+              replace
+              className="self-center rounded-full border border-black/[.08] px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]"
+            >
+              Show {Math.min(PAGE_SIZE, matching.length - shownFlights.length)}{" "}
+              more of {matching.length}
+            </Link>
+          )}
         </div>
       </div>
     </SelectionProvider>

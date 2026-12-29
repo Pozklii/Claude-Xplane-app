@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDate, formatDuration } from "@/lib/dates";
+import { CountUp } from "../count-up";
 import { AirlineLogo } from "./airline-logo";
 import { Flag } from "./flag";
+import { FlyAgainLinks } from "./fly-again-links";
 import { useSelection } from "./selection-context";
 import { ThumbnailPicker, type ThumbnailChoice } from "./thumbnail-picker";
 import styles from "./selected-flight.module.css";
@@ -46,7 +48,6 @@ export type FlightDetails = {
 };
 
 const MI_PER_NM = 1.15078;
-const COUNT_UP_MS = 900;
 
 const formatInteger = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -61,42 +62,6 @@ const TIME_LABELS = [
   ["takeoff", "Takeoff"],
   ["landing", "Landing"],
 ] as const;
-
-// Counts up from 0 to `value` once on mount by writing straight to the
-// DOM node, so it doesn't re-render the card every frame. The server/first
-// render already holds the final text, so without motion (or JS) the
-// resting state is correct; the layout effect resets it to 0 before the
-// first paint so there's no flash of the final value.
-function CountUp({
-  value,
-  format,
-}: {
-  value: number;
-  format: (n: number) => string;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const formatRef = useRef(format);
-
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    let frame = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / COUNT_UP_MS);
-      const eased = 1 - Math.pow(1 - t, 3);
-      node.textContent = formatRef.current(value * eased);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    node.textContent = formatRef.current(0);
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-
-  return <span ref={ref}>{format(value)}</span>;
-}
 
 export function SelectedFlightCard({
   details,
@@ -389,11 +354,28 @@ export function SelectedFlightCard({
         </section>
       )}
 
+      {/* The owner's own flights (not a shared map's or the landing page's
+          examples). */}
+      {userId && (
+        <div
+          className={`${styles.reveal} text-sm font-medium`}
+          style={{ "--i": 4 } as React.CSSProperties}
+        >
+          <FlyAgainLinks
+            from={flight.from.code}
+            to={flight.to.code}
+            airline={flight.airline}
+            aircraft={flight.aircraft}
+            className={styles.textButton}
+          />
+        </div>
+      )}
+
       {mapLink && (
         <Link
           href={`/flights?flight=${encodeURIComponent(selectedFlightId)}`}
           className={`${styles.reveal} ${styles.mapLink} self-start text-sm font-medium`}
-          style={{ "--i": 4 } as React.CSSProperties}
+          style={{ "--i": 5 } as React.CSSProperties}
         >
           Show on Flight Map &rarr;
         </Link>

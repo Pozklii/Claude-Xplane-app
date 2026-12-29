@@ -1,8 +1,7 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
 import { findAirline } from "@/lib/airlines";
-import { findAirport } from "@/lib/airports";
+import { canonicalCode, findAirport } from "@/lib/airports";
 import { distanceNm } from "@/lib/geo";
 import { formatDate } from "@/lib/dates";
 import {
@@ -14,6 +13,7 @@ import {
 } from "@/lib/flight-fields";
 import type { GlobeArc, GlobePoint } from "./flight-globe";
 import type { FlightDetails } from "./selected-flight-card";
+import { listFolder } from "./storage-files";
 import { thumbnailFolder } from "./thumbnail-path";
 import type { MediaItem } from "./flight-media";
 
@@ -49,65 +49,98 @@ function kindForFilename(name: string): MediaItem["kind"] {
   return "other";
 }
 
-async function getFlightMedia(
-  supabase: SupabaseClient,
-  userId: string,
-  flightId: string,
-): Promise<MediaItem[]> {
-  const folder = `${userId}/${flightId}`;
-  const { data: files } = await supabase.storage
-    .from("flight-media")
-    .list(folder);
+type Thumbnail = { path: string; url: string };
+type Client = Awaited<ReturnType<typeof createClient>>;
 
-  if (!files || files.length === 0) return [];
-
-  const paths = files.map((file) => `${folder}/${file.name}`);
-  const { data: signed } = await supabase.storage
-    .from("flight-media")
-    .createSignedUrls(paths, 3600);
-
-  return (signed ?? []).flatMap((entry, i) =>
-    entry.signedUrl
-      ? [
-          {
-            path: paths[i],
-            name: files[i].name,
-            url: entry.signedUrl,
-            kind: kindForFilename(files[i].name),
-          },
-        ]
-      : [],
-  );
+/** Every file the user has uploaded, as full storage paths: one request
+ * per thousand files, however many flights there are. */
+async function listUserFiles(supabase: Client, userId: string) {
+  const bucket = supabase.storage.from("flight-media");
+  const paths: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const { data, error } = await bucket.listV2({
+      prefix: `${userId}/`,
+      limit: 1000,
+      cursor,
+    });
+    if (error || !data) return listFolders(supabase, userId);
+    paths.push(...data.objects.map((file) => file.key ?? file.name));
+    cursor = data.hasNext ? data.nextCursor : undefined;
+  } while (cursor);
+  return paths;
 }
 
-type Thumbnail = { path: string; url: string };
+// The same by walking the folders, for storage without the flat listing:
+// only the flights that have files are looked into.
+async function listFolders(supabase: Client, userId: string) {
+  const list = (folder: string) => listFolder(supabase, folder);
+  const [flightFolders, thumbnailFolders] = await Promise.all([
+    list(userId),
+    list(`${userId}/thumbnails`),
+  ]);
+  const folders = [
+    ...flightFolders
+      .filter((name) => name !== "thumbnails")
+      .map((name) => `${userId}/${name}`),
+    ...thumbnailFolders.map((name) => thumbnailFolder(userId, name)),
+  ];
+  const files = await Promise.all(
+    folders.map(async (folder) =>
+      (await list(folder)).map((name) => `${folder}/${name}`),
+    ),
+  );
+  return files.flat();
+}
 
-// The user's chosen thumbnail for a flight, if any (see ThumbnailPicker) —
-// the newest file in its thumbnail folder, in case a replace was
-// interrupted before the old one was removed.
-async function getFlightThumbnail(
-  supabase: SupabaseClient,
-  userId: string,
-  flightId: string,
-): Promise<Thumbnail | null> {
-  const folder = thumbnailFolder(userId, flightId);
-  const { data: files } = await supabase.storage
-    .from("flight-media")
-    .list(folder, { sortBy: { column: "name", order: "desc" }, limit: 1 });
-  const file = files?.[0];
-  if (!file) return null;
+const SIGNED_AT_ONCE = 500;
 
-  const path = `${folder}/${file.name}`;
-  const { data: signed } = await supabase.storage
-    .from("flight-media")
-    .createSignedUrl(path, 3600);
-  return signed?.signedUrl ? { path, url: signed.signedUrl } : null;
+/** The user's uploaded media and chosen thumbnails, by flight, with links
+ * to show them that last an hour. */
+async function loadMedia(supabase: Client, userId: string) {
+  const media = new Map<string, MediaItem[]>();
+  const thumbnails = new Map<string, Thumbnail>();
+  // By name, which starts with the upload time: oldest first, so the last
+  // thumbnail is the newest (in case a replace was interrupted before the
+  // old one was removed).
+  const paths = (await listUserFiles(supabase, userId))
+    .filter((path) => !path.endsWith("/.emptyFolderPlaceholder"))
+    .sort();
+  const batches = Array.from(
+    { length: Math.ceil(paths.length / SIGNED_AT_ONCE) },
+    (_, i) => paths.slice(i * SIGNED_AT_ONCE, (i + 1) * SIGNED_AT_ONCE),
+  );
+  const signed = await Promise.all(
+    batches.map((batch) =>
+      supabase.storage.from("flight-media").createSignedUrls(batch, 3600),
+    ),
+  );
+  batches.forEach((batch, b) => {
+    batch.forEach((path, i) => {
+      const url = signed[b].data?.[i]?.signedUrl;
+      if (!url) return;
+      const [, folder, ...rest] = path.split("/");
+      if (folder === "thumbnails" && rest.length === 2) {
+        thumbnails.set(rest[0], { path, url });
+      } else if (rest.length === 1) {
+        const items = media.get(folder) ?? [];
+        items.push({
+          path,
+          name: rest[0],
+          url,
+          kind: kindForFilename(rest[0]),
+        });
+        media.set(folder, items);
+      }
+    });
+  });
+  return { media, thumbnails };
 }
 
 export function buildFlightDetails(
   flights: Flight[],
   mediaByFlight: Map<string, MediaItem[]>,
-  thumbnailByFlight: Map<string, Thumbnail | null>,
+  thumbnailByFlight: Map<string, Thumbnail>,
 ) {
   const details: Record<string, FlightDetails> = {};
   for (const flight of flights) {
@@ -152,14 +185,23 @@ export function buildGlobeData(flights: Flight[]) {
   const pointsByCode = new Map<string, GlobePoint>();
   const arcs: GlobeArc[] = [];
   const unresolvedCodes = new Set<string>();
+  // One point per airport, by the code it was first logged with, whether
+  // later flights said LHR or EGLL.
+  const pointCodes = new Map<string, string>();
+  const pointCode = (code: string) => {
+    const key = canonicalCode(code);
+    if (!pointCodes.has(key)) pointCodes.set(key, code);
+    return pointCodes.get(key)!;
+  };
 
   for (const flight of flights) {
     const from = findAirport(flight.departure);
     const to = findAirport(flight.arrival);
 
     if (from) {
-      pointsByCode.set(from.code, {
-        code: from.code,
+      const code = pointCode(from.code);
+      pointsByCode.set(code, {
+        code,
         name: from.name,
         city: from.city,
         lat: from.lat,
@@ -170,8 +212,9 @@ export function buildGlobeData(flights: Flight[]) {
     }
 
     if (to) {
-      pointsByCode.set(to.code, {
-        code: to.code,
+      const code = pointCode(to.code);
+      pointsByCode.set(code, {
+        code,
         name: to.name,
         city: to.city,
         lat: to.lat,
@@ -188,8 +231,8 @@ export function buildGlobeData(flights: Flight[]) {
         startLng: from.lon,
         endLat: to.lat,
         endLng: to.lon,
-        fromCode: from.code,
-        toCode: to.code,
+        fromCode: pointCode(from.code),
+        toCode: pointCode(to.code),
         label: `${flight.aircraft} · ${from.code} → ${to.code} · ${formatDate(flight.flown_on)}`,
       });
     }
@@ -210,18 +253,46 @@ const FLIGHT_COLUMNS =
 const missingColumn = (code: string | undefined) =>
   code === "42703" || code === "PGRST204";
 
-/** Loads the log, still working (without the extra details, and then
+/** Every row of a query. Supabase returns at most 1,000 at a time, so this
+ * asks again from where the last answer stopped until it has them all. */
+export async function allRows<Row>(
+  page: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{
+    data: Row[] | null;
+    count: number | null;
+    error: { message: string; code?: string } | null;
+  }>,
+) {
+  const rows: Row[] = [];
+  for (;;) {
+    const { data, count, error } = await page(rows.length, rows.length + 999);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if (!data?.length || rows.length >= (count ?? 0)) {
+      return { data: rows, error: null };
+    }
+  }
+}
+
+/** Loads the whole log, still working (without the extra details, and then
  * without ratings) on a database the newer migrations haven't been run on
  * yet. */
-export async function loadFlights(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-) {
+export async function loadFlights(supabase: Client) {
   const query = (columns: string) =>
-    supabase
-      .from("flights")
-      .select(columns)
-      .order("flown_on", { ascending: false })
-      .returns<Partial<Flight>[]>();
+    allRows<Partial<Flight>>((from, to) =>
+      supabase
+        .from("flights")
+        .select(columns, { count: "exact" })
+        .order("flown_on", { ascending: false })
+        // A fixed order within a day, so no flight is missed or repeated
+        // between pages.
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)
+        .returns<Partial<Flight>[]>(),
+    );
   let result = await query(`${FLIGHT_COLUMNS}, rating, ${EXTRA_COLUMNS}`);
   if (missingColumn(result.error?.code)) {
     result = await query(`${FLIGHT_COLUMNS}, rating`);
@@ -239,38 +310,17 @@ export async function loadFlights(
 }
 
 /** The user's flights with everything the pages show about them. */
-export async function loadFlightLog(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-) {
-  const { data, error } = await loadFlights(supabase);
-  const flights = data ?? [];
-  const [media, thumbnails] = await Promise.all([
-    Promise.all(
-      flights.map(
-        async (flight) =>
-          [
-            flight.id,
-            await getFlightMedia(supabase, userId, flight.id),
-          ] as const,
-      ),
-    ),
-    Promise.all(
-      flights.map(
-        async (flight) =>
-          [
-            flight.id,
-            await getFlightThumbnail(supabase, userId, flight.id),
-          ] as const,
-      ),
-    ),
+export async function loadFlightLog(supabase: Client, userId: string) {
+  const [{ data, error }, { media, thumbnails }] = await Promise.all([
+    loadFlights(supabase),
+    loadMedia(supabase, userId),
   ]);
-  const mediaByFlight = new Map(media);
+  const flights = data ?? [];
   return {
     flights,
     error,
-    mediaByFlight,
-    details: buildFlightDetails(flights, mediaByFlight, new Map(thumbnails)),
+    mediaByFlight: media,
+    details: buildFlightDetails(flights, media, thumbnails),
   };
 }
 

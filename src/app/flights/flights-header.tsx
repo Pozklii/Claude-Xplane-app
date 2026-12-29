@@ -1,3 +1,4 @@
+import { CountUpAs } from "../count-up";
 import styles from "../home.module.css";
 
 // The top of the Flight Map and Flight Log pages: the page's title and the
@@ -24,12 +25,15 @@ export function FlightsHeader({
     <div
       className={`flex flex-col gap-1 ${centered ? "items-center text-center" : ""}`}
     >
-      <h1 className={`${styles.introHeading} text-3xl font-semibold`}>
+      <h1 className={`${styles.introHeading} m-rise text-3xl font-semibold`}>
         {title}
       </h1>
-      <p className={`${styles.featureText} text-sm`}>
-        {count} flight{count === 1 ? "" : "s"} logged &middot;{" "}
-        {totalHours.toFixed(1)} total hours
+      <p
+        className={`${styles.featureText} m-rise text-sm tabular-nums`}
+        style={{ "--i": 1 } as React.CSSProperties}
+      >
+        <CountUpAs value={count} as="whole" /> flight{count === 1 ? "" : "s"}{" "}
+        logged &middot; <CountUpAs value={totalHours} as="tenths" /> total hours
         {countries > 0 &&
           ` · ${countries} ${countries === 1 ? "country" : "countries"}`}
         {averageRating !== null &&

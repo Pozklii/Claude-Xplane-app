@@ -35,3 +35,287 @@ body {
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0);
   }
 }
+
+/* ------------------------------------------------------------------ Motion
+   One set of movements for the whole app: things arrive with a short rise,
+   settle on the same curve, and leave faster than they came. Everything
+   rests fully visible, so nothing depends on an animation having run, and
+   prefers-reduced-motion (at the end) turns it all off. */
+:root {
+  --ease-out: cubic-bezier(0.16, 0.84, 0.44, 1);
+  --ease-spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141 4.4%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017 19.4%,
+    1.067 22.3%,
+    1.089 25.5%,
+    1.078 30%,
+    1.006 43%,
+    0.994 51%,
+    1.001 70%,
+    1
+  );
+}
+
+/* Buttons and links give a little under a press, and change colour at one
+   pace. */
+button,
+a,
+summary,
+input,
+select,
+textarea {
+  transition-property:
+    color, background-color, border-color, box-shadow, opacity, scale,
+    text-decoration-color;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-out);
+}
+button:not(:disabled):active,
+a[class*="rounded-full"]:active {
+  scale: 0.96;
+}
+
+/* Arrives with a rise; --i staggers siblings. */
+.m-rise {
+  animation: mRise 520ms calc(var(--i, 0) * 60ms) var(--ease-out) backwards;
+}
+.m-fade {
+  animation: mFade 320ms ease-out backwards;
+}
+/* Something new to notice: a message, a panel, a badge. */
+.m-pop {
+  animation: mPop 560ms calc(var(--i, 0) * 60ms) var(--ease-spring) backwards;
+}
+.m-shake {
+  animation: mShake 420ms ease-in-out;
+}
+/* Bars and columns growing from their baseline. */
+.m-grow-x {
+  transform-origin: left;
+  animation: mGrowX 800ms calc(120ms + var(--i, 0) * 70ms) var(--ease-out)
+    backwards;
+}
+.m-grow-y {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: mGrowY 800ms calc(120ms + var(--i, 0) * 45ms) var(--ease-out)
+    backwards;
+}
+/* A line drawing itself (needs pathLength="1"). */
+.m-draw {
+  stroke-dasharray: 1;
+  animation: mDraw 520ms calc(300ms + var(--i, 0) * 60ms) var(--ease-out)
+    backwards;
+}
+/* A row just added to the log. */
+.m-new {
+  animation:
+    mRise 520ms var(--ease-out) backwards,
+    mNew 2.4s 200ms ease-out;
+}
+/* Below the screen when the page opened: held until scrolled to (see
+   Reveal). */
+[data-waiting] {
+  opacity: 0;
+}
+[data-waiting],
+[data-waiting] :is(.m-rise, .m-pop, .m-grow-x, .m-grow-y, .m-draw) {
+  animation-name: none;
+}
+
+@keyframes mRise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes mFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes mPop {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+@keyframes mShake {
+  20%,
+  60% {
+    translate: -5px;
+  }
+  40%,
+  80% {
+    translate: 5px;
+  }
+}
+@keyframes mGrowX {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes mGrowY {
+  from {
+    scale: 1 0;
+  }
+}
+@keyframes mDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes mNew {
+  from {
+    box-shadow: 0 0 0 3px rgb(16 185 129 / 0.6);
+  }
+  to {
+    box-shadow: 0 0 0 3px rgb(16 185 129 / 0);
+  }
+}
+
+/* A plane flying its route once (route-line.tsx). */
+.m-fly {
+  offset-rotate: auto;
+  offset-distance: 100%;
+  animation: mFly 1.9s 150ms cubic-bezier(0.45, 0, 0.25, 1) backwards;
+}
+@keyframes mFly {
+  from {
+    offset-distance: 0%;
+  }
+}
+
+/* A live dot, for a flight waiting to be flown. */
+.m-ping {
+  animation: mPing 2s ease-out infinite;
+}
+@keyframes mPing {
+  from {
+    scale: 1;
+    opacity: 0.7;
+  }
+  70%,
+  to {
+    scale: 2.6;
+    opacity: 0;
+  }
+}
+
+/* The grey shapes standing in for a page while it loads. */
+.m-skeleton {
+  border-radius: 10px;
+  background: linear-gradient(
+      100deg,
+      transparent 35%,
+      rgb(148 163 184 / 0.18) 50%,
+      transparent 65%
+    )
+    0 0 / 250% 100% rgb(148 163 184 / 0.13);
+  animation: mSkeleton 1.5s linear infinite;
+}
+@keyframes mSkeleton {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -70% 0;
+  }
+}
+
+/* Moving between pages (template.tsx): the header's order of pages is a
+   line, and pages slide along it, under a header that stays put with its
+   marker gliding to the page you're on. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+::view-transition-group(.nav-mark) {
+  z-index: 101;
+  animation-duration: 420ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.nav-forward),
+::view-transition-old(.nav-back),
+::view-transition-old(.page) {
+  animation: vtOut 140ms ease-in both;
+}
+::view-transition-new(.nav-forward),
+::view-transition-new(.nav-back),
+::view-transition-new(.page) {
+  animation: vtIn 420ms 60ms var(--ease-out) both;
+}
+::view-transition-old(.nav-forward),
+::view-transition-new(.nav-back) {
+  --vt-shift: -36px 0;
+}
+::view-transition-new(.nav-forward),
+::view-transition-old(.nav-back) {
+  --vt-shift: 36px 0;
+}
+@keyframes vtOut {
+  to {
+    opacity: 0;
+    translate: var(--vt-shift, 0 0);
+  }
+}
+@keyframes vtIn {
+  from {
+    opacity: 0;
+    translate: var(--vt-shift, 0 14px);
+  }
+}
+/* The log's rows moving to their new places when it's filtered or sorted. */
+::view-transition-group(.row) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.row),
+::view-transition-new(.row) {
+  animation-duration: 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="m-"]:is(
+      .m-rise,
+      .m-fade,
+      .m-pop,
+      .m-shake,
+      .m-grow-x,
+      .m-grow-y,
+      .m-draw,
+      .m-new,
+      .m-fly,
+      .m-ping,
+      .m-skeleton
+    ) {
+    animation: none;
+  }
+  .m-ping {
+    display: none;
+  }
+  button:not(:disabled):active,
+  a[class*="rounded-full"]:active {
+    scale: none;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

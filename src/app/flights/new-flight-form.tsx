@@ -1,29 +1,32 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { submitForm } from "@/lib/submit-form";
+import { FormError } from "../form-message";
 import { KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import { addFlight } from "./actions";
+import { AirportInput } from "./airport-input";
 import { FlightExtrasFields } from "./flight-extras-fields";
+import { setJustAdded } from "./just-added";
 
 export function NewFlightForm() {
   const [state, action, pending] = useActionState(addFlight, undefined);
   const formRef = useRef<HTMLFormElement>(null);
-  const wasPending = useRef(false);
 
   useEffect(() => {
-    if (wasPending.current && !pending && !state?.error) {
-      formRef.current?.reset();
-    }
-    wasPending.current = pending;
-  }, [pending, state]);
+    if (!state?.saved) return;
+    formRef.current?.reset();
+    if (state.id) setJustAdded(state.id);
+  }, [state]);
 
   return (
     <form
       ref={formRef}
       action={action}
-      className="flex flex-col gap-3 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
+      onSubmit={submitForm(action)}
+      className="m-rise flex flex-col gap-3 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <input
           name="flownOn"
           type="date"
@@ -44,20 +47,18 @@ export function NewFlightForm() {
           required
           className="col-span-2 rounded-lg border border-black/[.08] bg-white px-3 py-2 text-sm text-black outline-none focus:border-black/30 sm:col-span-1 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50"
         />
-        <input
+        <AirportInput
           name="departure"
-          type="text"
-          placeholder="From (e.g. KSFO)"
+          label="From"
+          placeholder="From: code or city"
           required
-          maxLength={8}
           className="rounded-lg border border-black/[.08] bg-white px-3 py-2 text-sm text-black outline-none focus:border-black/30 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50"
         />
-        <input
+        <AirportInput
           name="arrival"
-          type="text"
-          placeholder="To (e.g. KLAX)"
+          label="To"
+          placeholder="To: code or city"
           required
-          maxLength={8}
           className="rounded-lg border border-black/[.08] bg-white px-3 py-2 text-sm text-black outline-none focus:border-black/30 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50"
         />
         <input
@@ -97,11 +98,9 @@ export function NewFlightForm() {
           <option key={name} value={name} />
         ))}
       </datalist>
-      {state?.error && (
-        <p className="text-sm text-red-600 dark:text-red-400">{state.error}</p>
-      )}
+      <FormError state={state} />
       {state?.notice && (
-        <p className="text-sm text-amber-700 dark:text-amber-400">
+        <p className="m-pop text-sm text-amber-700 dark:text-amber-400">
           {state.notice}
         </p>
       )}
@@ -112,6 +111,14 @@ export function NewFlightForm() {
       >
         {pending ? "Adding…" : "Add flight"}
       </button>
+      {state?.saved && !state.notice && !pending && (
+        <p
+          role="status"
+          className="m-pop text-sm text-emerald-700 dark:text-emerald-400"
+        >
+          &#10003; Added to your log.
+        </p>
+      )}
     </form>
   );
 }

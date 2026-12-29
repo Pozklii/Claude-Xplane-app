@@ -5,8 +5,9 @@ import { findAirline } from "@/lib/airlines";
 import type { SavedConfirmedFlight } from "../flights/confirmed-flight-actions";
 import type { ConfirmedFlight } from "../flights/confirmed-flight-store";
 import { FlightPlanner } from "../flights/flight-planner";
+import { allRows } from "../flights/flights-data";
 import { summarizeFlying } from "../flights/flying-summary";
-import { PlannerProvider } from "../flights/planner-context";
+import { PlannerProvider, type RoutePlan } from "../flights/planner-context";
 import {
   buildChallenges,
   buildSuggestionRoutes,
@@ -27,7 +28,9 @@ type LoggedFlight = {
 // challenging one. It's personalised from the flight log — your most-used
 // airports as quick picks, your favourite (or most-flown) aircraft, and
 // which routes you've already flown. `?airport=CODE` opens with that
-// airport shown (the flights page's globe links here).
+// airport shown (the flights page's globe links here), and `?from=…&to=…`
+// (with `airline` and `aircraft`) with that flight in the route panel (a
+// logged flight's "Fly it again" and "Plan the return").
 export default async function PlanPage(props: PageProps<"/plan">) {
   const supabase = await createClient();
   const {
@@ -40,10 +43,14 @@ export default async function PlanPage(props: PageProps<"/plan">) {
 
   const [{ data: flights }, { data: preferences }, searchParams, confirmed] =
     await Promise.all([
-      supabase
-        .from("flights")
-        .select("airline, aircraft, departure, arrival")
-        .returns<LoggedFlight[]>(),
+      allRows<LoggedFlight>((from, to) =>
+        supabase
+          .from("flights")
+          .select("airline, aircraft, departure, arrival", { count: "exact" })
+          .order("id")
+          .range(from, to)
+          .returns<LoggedFlight[]>(),
+      ),
       // Errors (e.g. the table not created yet) just mean no favourites.
       supabase
         .from("user_preferences")
@@ -73,14 +80,30 @@ export default async function PlanPage(props: PageProps<"/plan">) {
   const flying = summarizeFlying(flights ?? []);
   const favouriteAirline = preferences?.favourite_airline ?? null;
   const favouriteAircraft = preferences?.favourite_aircraft ?? null;
-  const airportParam = searchParams.airport;
-  const initialAirport =
-    typeof airportParam === "string" && /^[A-Za-z0-9]{3,4}$/.test(airportParam)
-      ? airportParam
-      : null;
+  const text = (value: string | string[] | undefined) =>
+    typeof value === "string" ? value.trim().slice(0, 80) : "";
+  const code = (value: string | string[] | undefined) =>
+    /^[A-Za-z0-9]{3,4}$/.test(text(value)) ? text(value).toUpperCase() : "";
+  const initialAirport = code(searchParams.airport) || null;
+  const from = code(searchParams.from);
+  const to = code(searchParams.to);
+  const initialPlan: RoutePlan | undefined =
+    from || to
+      ? {
+          from,
+          to,
+          airline: text(searchParams.airline),
+          aircraft: text(searchParams.aircraft),
+        }
+      : undefined;
 
   return (
-    <PlannerProvider initialAirport={initialAirport}>
+    <PlannerProvider
+      // A different flight in the address is a fresh start.
+      key={JSON.stringify([initialAirport, initialPlan])}
+      initialAirport={initialAirport}
+      initialPlan={initialPlan}
+    >
       <section className={styles.page}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-6 py-12">
           <h1 className={`${styles.introHeading} text-3xl font-semibold`}>

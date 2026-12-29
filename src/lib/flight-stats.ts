@@ -1,6 +1,6 @@
 import "server-only";
 import { countries, type TCountryCode } from "countries-list";
-import { findAirport } from "@/lib/airports";
+import { canonicalCode, findAirport } from "@/lib/airports";
 import { CHALLENGING_AIRPORTS } from "@/lib/challenging-airports";
 import { countryName } from "@/lib/countries";
 import { distanceNm } from "@/lib/geo";
@@ -118,16 +118,26 @@ export function flightStats(flights: StatsFlight[], today: string) {
     .map(([name, entry]) => ({ name, ...entry }))
     .sort((a, b) => b.hours - a.hours || b.flights - a.flights)
     .slice(0, 5);
-  const visits = count(
-    resolved.flatMap(({ flight, from, to }) => [
-      from?.code ?? flight.departure,
-      to?.code ?? flight.arrival,
-    ]),
+  // An airport counts once however it was typed (LHR or EGLL), shown by the
+  // code used most.
+  const spellings = count(
+    flights.flatMap((flight) => [flight.departure, flight.arrival]),
   );
-  const topAirports = [...visits.entries()]
-    .sort((a, b) => b[1] - a[1])
+  const visits = new Map<string, { code: string; most: number; n: number }>();
+  for (const [code, n] of spellings) {
+    const key = canonicalCode(code);
+    const entry = visits.get(key) ?? { code, most: 0, n: 0 };
+    entry.n += n;
+    if (n > entry.most) {
+      entry.code = code;
+      entry.most = n;
+    }
+    visits.set(key, entry);
+  }
+  const topAirports = [...visits.values()]
+    .sort((a, b) => b.n - a.n)
     .slice(0, 5)
-    .map(([code, n]) => {
+    .map(({ code, n }) => {
       const airport = findAirport(code);
       return {
         code,

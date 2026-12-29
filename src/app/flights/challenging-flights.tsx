@@ -153,10 +153,11 @@ export function ChallengingFlights({
           Famous challenging approaches
         </h3>
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {challenges.map((challenge) => (
+          {challenges.map((challenge, i) => (
             <li
               key={challenge.icao}
-              className="flex flex-col gap-2 rounded-xl border border-black/[.08] p-3 dark:border-white/[.145]"
+              style={{ "--i": Math.min(i, 8) } as React.CSSProperties}
+              className="m-rise flex flex-col gap-2 rounded-xl border border-black/[.08] p-3 dark:border-white/[.145]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex flex-col gap-0.5">

@@ -108,12 +108,10 @@ export function matchAircraft(input: string | null | undefined) {
 
   const best = Math.max(0, ...scored.map((s) => s.exactLength));
   return scored
-    .map(
-      ({ name, exactLength }): AircraftMatch => ({
-        name,
-        exact: best > 0 && exactLength === best,
-      }),
-    )
+    .map(({ name, exactLength }): AircraftMatch => ({
+      name,
+      exact: best > 0 && exactLength === best,
+    }))
     .sort((a, b) => Number(b.exact) - Number(a.exact));
 }
 
@@ -130,3 +128,12 @@ export function estimateHours(
 export const KNOWN_AIRCRAFT = Object.keys(
   AIRCRAFT,
 ) as (keyof typeof AIRCRAFT)[];
+
+/** The ICAO type designator for a typed aircraft ("Boeing 737-800" → B738),
+ * where it names one variant we know, or is one already. */
+export function icaoType(input: string | null | undefined) {
+  const exact = matchAircraft(input).filter((match) => match.exact);
+  if (exact.length === 1) return ALIASES[exact[0].name][0];
+  const typed = input?.trim().toUpperCase() ?? "";
+  return /^[A-Z][A-Z0-9]{2,3}$/.test(typed) ? typed : null;
+}

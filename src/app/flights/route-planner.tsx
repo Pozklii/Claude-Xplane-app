@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import { estimateHours, KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import { formatDuration } from "@/lib/dates";
 import { distanceNm } from "@/lib/geo";
+import { CountUp } from "../count-up";
 import { lookupAirport, type AirportLookup } from "./airport-actions";
+import { AirportInput } from "./airport-input";
 import { AirlineLogo } from "./airline-logo";
 import { CONFIRMED_FLIGHT_ID } from "./confirmed-flight";
 import {
   setConfirmedFlight,
   useConfirmedFlight,
 } from "./confirmed-flight-store";
-import { Flag } from "./flag";
+import { FlightPlanLinks } from "./flight-plan-links";
+import { RouteLine } from "./route-line";
 import { ROUTE_PLAN_ID, usePlanner } from "./planner-context";
 
 const MI_PER_NM = 1.15078;
@@ -23,7 +26,8 @@ const CODE = /^[A-Z0-9]{3,4}$/;
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 // Looks an airport code up as it's typed (once it's a plausible code).
-function useAirport(code: string) {
+function useAirport(text: string) {
+  const code = text.trim().toUpperCase();
   const [result, setResult] = useState<{
     code: string;
     airport: AirportLookup | null;
@@ -49,12 +53,10 @@ function AirportField({
   label,
   value,
   onChange,
-  lookup,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  lookup: ReturnType<typeof useAirport>;
 }) {
   const id = `route-${label.toLowerCase()}`;
   return (
@@ -65,30 +67,14 @@ function AirportField({
       >
         {label}
       </label>
-      <input
+      <AirportInput
         id={id}
         value={value}
-        onChange={(event) =>
-          onChange(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
-        }
-        placeholder="e.g. EGLL or LHR"
-        maxLength={4}
-        autoComplete="off"
-        className="w-full rounded-lg border border-black/[.08] bg-white px-3 py-2 text-base font-semibold uppercase tracking-wide text-black outline-none placeholder:font-normal placeholder:normal-case placeholder:tracking-normal focus:border-black/30 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50"
+        onChange={onChange}
+        placeholder="Code, city or airport"
+        unknownHint="No airport with that code."
+        className="rounded-lg border border-black/[.08] bg-white px-3 py-2 text-base font-semibold text-black outline-none placeholder:font-normal focus:border-black/30 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50"
       />
-      <p className="flex min-h-5 items-center gap-1.5 truncate text-xs text-zinc-500">
-        {lookup.state === "found" && (
-          <>
-            <Flag country={lookup.airport.country?.code} />
-            <span className="truncate">
-              {lookup.airport.name}
-              {lookup.airport.city ? `, ${lookup.airport.city}` : ""}
-            </span>
-          </>
-        )}
-        {lookup.state === "loading" && "Looking up…"}
-        {lookup.state === "missing" && "No airport with that code."}
-      </p>
     </div>
   );
 }
@@ -135,6 +121,7 @@ export function RoutePlanner({
         ? estimateHours(knownAircraft, nm)
         : nm / AVERAGE_KT;
 
+  const [swaps, setSwaps] = useState(0);
   const confirmed = useConfirmedFlight();
   const isConfirmed =
     confirmed !== null &&
@@ -181,17 +168,13 @@ export function RoutePlanner({
       className={`flex scroll-mt-6 flex-col gap-4 rounded-xl bg-zinc-50 p-4 dark:bg-zinc-900/60 ${planLoads > 0 ? "motion-safe:animate-[planLoaded_1.6s_ease-out]" : ""}`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <AirportField
-          label="From"
-          value={from}
-          onChange={setFrom}
-          lookup={fromLookup}
-        />
+        <AirportField label="From" value={from} onChange={setFrom} />
         <button
           type="button"
           onClick={() => {
             setFrom(to);
             setTo(from);
+            setSwaps((n) => n + 1);
           }}
           aria-label="Swap From and To"
           title="Swap"
@@ -207,16 +190,13 @@ export function RoutePlanner({
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
+            className="transition-transform duration-500 ease-[cubic-bezier(0.16,0.84,0.44,1)] motion-reduce:transition-none"
+            style={{ transform: `rotate(${swaps * 180}deg)` }}
           >
             <path d="M3 5h9l-2.5-2.5M13 11H4l2.5 2.5" />
           </svg>
         </button>
-        <AirportField
-          label="To"
-          value={to}
-          onChange={setTo}
-          lookup={toLookup}
-        />
+        <AirportField label="To" value={to} onChange={setTo} />
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -272,19 +252,24 @@ export function RoutePlanner({
       </div>
 
       {both && nm !== null && hours !== null ? (
-        <div className="flex flex-col gap-3 border-t border-black/[.06] pt-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/[.08]">
+        <div
+          // A new route comes in afresh.
+          key={`${both.a.code}-${both.b.code}`}
+          className="m-rise flex flex-col gap-3 border-t border-black/[.06] pt-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/[.08]"
+        >
           <div className="flex flex-col gap-1">
             <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
               {both.a.code} &rarr; {both.b.code} distance
             </p>
+            <RouteLine from={both.a.code} to={both.b.code} />
             <p className="text-3xl font-semibold tabular-nums text-black dark:text-zinc-50">
-              {fmt(nm)} nm
+              <CountUp value={nm} format={(n) => `${fmt(n)} nm`} />
             </p>
             <p className="text-sm tabular-nums text-zinc-500">
-              {fmt(nm * MI_PER_NM)} mi
-              &middot;{" "}
-              about {formatDuration(hours)}{" "}
-              {knownAircraft ? `in a ${knownAircraft}` : `at ${AVERAGE_KT} kt`}
+              {fmt(nm * MI_PER_NM)} mi &middot; about {formatDuration(hours)}{" "}
+              {knownAircraft
+                ? `in ${/^[AEIOU]/i.test(knownAircraft) ? "an" : "a"} ${knownAircraft}`
+                : `at ${AVERAGE_KT} kt`}
             </p>
           </div>
           <div className="flex gap-2">
@@ -302,15 +287,24 @@ export function RoutePlanner({
         </div>
       ) : (
         <p className="text-sm text-zinc-500">
-          Enter two airports (ICAO or IATA codes) to see the distance between
+          Enter two airports (by code, city or name) to see the distance between
           them.
         </p>
       )}
 
       {both && (
+        <FlightPlanLinks
+          from={both.a.code}
+          to={both.b.code}
+          airline={airline.trim()}
+          aircraft={aircraft.trim()}
+        />
+      )}
+
+      {both && (
         <div className="flex flex-wrap items-center gap-3">
           {isConfirmed ? (
-            <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">
+            <p className="m-pop text-sm font-medium text-emerald-700 dark:text-emerald-400">
               &#10003; This flight is confirmed.
             </p>
           ) : (

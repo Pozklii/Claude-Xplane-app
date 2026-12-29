@@ -109,14 +109,15 @@ export default async function Home(props: PageProps<"/">) {
             header={
               <div className={styles.heroIntro}>
                 <h1
-                  className={`${styles.introHeading} text-4xl font-bold tracking-tight sm:text-5xl min-[1100px]:text-4xl 2xl:text-5xl`}
+                  className={`${styles.introHeading} m-rise text-4xl font-bold tracking-tight sm:text-5xl min-[1100px]:text-4xl 2xl:text-5xl`}
                 >
                   Create your Flight World
                 </h1>
                 {!user && (
                   <Link
                     href="/login"
-                    className={`${styles.cta} rounded-md px-5 py-2.5 text-sm font-semibold transition-colors`}
+                    style={{ "--i": 1 } as React.CSSProperties}
+                    className={`${styles.cta} m-rise rounded-md px-5 py-2.5 text-sm font-semibold transition-colors`}
                   >
                     Sign in
                   </Link>
@@ -126,8 +127,12 @@ export default async function Home(props: PageProps<"/">) {
             }
             features={
               <div className="grid w-full grid-cols-1 gap-6 text-left sm:grid-cols-3">
-                {features.map((feature) => (
-                  <div key={feature.title} className="flex flex-col gap-1.5">
+                {features.map((feature, i) => (
+                  <div
+                    key={feature.title}
+                    style={{ "--i": i + 3 } as React.CSSProperties}
+                    className="m-rise flex flex-col gap-1.5"
+                  >
                     <h2 className={`${styles.introHeading} font-semibold`}>
                       {feature.title}
                     </h2>

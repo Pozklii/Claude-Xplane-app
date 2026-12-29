@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import { formatDuration, localToday } from "@/lib/dates";
+import { submitForm } from "@/lib/submit-form";
+import { FormError } from "../form-message";
 import { addFlight } from "./actions";
+import { AirportInput } from "./airport-input";
 import { AirlineLogo } from "./airline-logo";
 import type { SavedConfirmedFlight } from "./confirmed-flight-actions";
 import {
@@ -14,6 +17,7 @@ import {
   type ConfirmedFlight,
 } from "./confirmed-flight-store";
 import { Flag } from "./flag";
+import { FlightPlanLinks } from "./flight-plan-links";
 import { FlightExtrasFields } from "./flight-extras-fields";
 import { usePlanner } from "./planner-context";
 
@@ -84,11 +88,15 @@ export function ConfirmedFlightPanel({
   return (
     <div
       id={CONFIRMED_FLIGHT_ID}
-      className="flex scroll-mt-6 flex-col gap-4 rounded-xl border border-emerald-600/25 bg-emerald-50/70 p-4 dark:border-emerald-400/25 dark:bg-emerald-950/30"
+      className="m-pop flex scroll-mt-6 flex-col gap-4 rounded-xl border border-emerald-600/25 bg-emerald-50/70 p-4 dark:border-emerald-400/25 dark:bg-emerald-950/30"
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-full bg-emerald-600 px-2 py-0.5 font-semibold uppercase tracking-wide text-white dark:bg-emerald-500 dark:text-emerald-950">
           Confirmed
+        </span>
+        <span className="relative ml-1 inline-flex h-2 w-2" aria-hidden="true">
+          <span className="m-ping absolute inset-0 rounded-full bg-emerald-500" />
+          <span className="relative h-2 w-2 rounded-full bg-emerald-500" />
         </span>
         <span className="text-zinc-600 dark:text-zinc-400">
           Ready to fly &middot; confirmed{" "}
@@ -131,8 +139,15 @@ export function ConfirmedFlightPanel({
         </p>
       </div>
 
+      <FlightPlanLinks
+        from={confirmed.from}
+        to={confirmed.to}
+        airline={confirmed.airline}
+        aircraft={confirmed.aircraft}
+      />
+
       {cancelling ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-pop flex flex-wrap items-center gap-2">
           <span className="text-sm text-zinc-700 dark:text-zinc-300">
             Cancel this flight? It won&apos;t be logged.
           </span>
@@ -188,8 +203,8 @@ export function ConfirmedFlightPanel({
 }
 
 type LogState =
-  | { error: string }
-  | { saved: true; notice?: string }
+  | { error: string; saved?: never }
+  | { saved: true; notice?: string; error?: never }
   | undefined;
 
 // The completed flight's Flight Log entry, filled in from the plan: the
@@ -213,12 +228,12 @@ function LogCompletedFlight({
     undefined,
   );
 
-  if (state && "saved" in state) {
+  if (state?.saved) {
     return (
       <div
         id={CONFIRMED_FLIGHT_ID}
         role="status"
-        className="flex flex-col gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50/70 p-4 dark:border-emerald-400/25 dark:bg-emerald-950/30"
+        className="m-pop flex flex-col gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50/70 p-4 dark:border-emerald-400/25 dark:bg-emerald-950/30"
       >
         <p className="text-sm font-medium text-black dark:text-zinc-50">
           {flight.from} &rarr; {flight.to} is in your Flight Log.
@@ -244,7 +259,8 @@ function LogCompletedFlight({
     <form
       id={CONFIRMED_FLIGHT_ID}
       action={action}
-      className="flex flex-col gap-4 rounded-xl border border-emerald-600/25 bg-emerald-50/70 p-4 dark:border-emerald-400/25 dark:bg-emerald-950/30"
+      onSubmit={submitForm(action)}
+      className="m-rise flex flex-col gap-4 rounded-xl border border-emerald-600/25 bg-emerald-50/70 p-4 dark:border-emerald-400/25 dark:bg-emerald-950/30"
     >
       <div className="flex flex-col gap-1">
         <h3 className="text-base font-semibold text-black dark:text-zinc-50">
@@ -268,23 +284,21 @@ function LogCompletedFlight({
           />
         </Field>
         <Field label="From" htmlFor="log-from">
-          <input
+          <AirportInput
             id="log-from"
             name="departure"
             required
-            maxLength={8}
             defaultValue={flight.from}
-            className={`${fieldClass} uppercase`}
+            className={fieldClass}
           />
         </Field>
         <Field label="To" htmlFor="log-to">
-          <input
+          <AirportInput
             id="log-to"
             name="arrival"
             required
-            maxLength={8}
             defaultValue={flight.to}
-            className={`${fieldClass} uppercase`}
+            className={fieldClass}
           />
         </Field>
         <Field label="Hours" htmlFor="log-hours">
@@ -367,9 +381,7 @@ function LogCompletedFlight({
         </Field>
       </div>
 
-      {state && "error" in state && (
-        <p className="text-sm text-red-600 dark:text-red-400">{state.error}</p>
-      )}
+      <FormError state={state} />
 
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButton}>

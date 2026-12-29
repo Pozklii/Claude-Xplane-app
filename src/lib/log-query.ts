@@ -23,7 +23,8 @@ export type LogQuery = {
 export type LogFilterOptions = {
   aircraft: string[];
   airlines: string[];
-  airports: string[];
+  /** Each airport once, however it was typed: its value and its label. */
+  airports: { value: string; label: string }[];
   years: string[];
 };
 
@@ -60,31 +61,48 @@ export function parseLogQuery(
 const sorted = (values: Iterable<string>) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b));
 
-/** The choices each filter offers: whatever appears in the log. */
-export function logFilterOptions(flights: LogFlight[]): LogFilterOptions {
+/** The choices each filter offers: whatever appears in the log. `airport`
+ * gives an airport's one code and its label for any way it was typed (the
+ * lookup is server-only, and this file isn't). */
+export function logFilterOptions(
+  flights: LogFlight[],
+  airport: (code: string) => { value: string; label: string },
+): LogFilterOptions {
+  const typed = new Set(flights.flatMap((f) => [f.departure, f.arrival]));
+  const airports = new Map(
+    [...typed].map((code) => {
+      const option = airport(code);
+      return [option.value, option] as const;
+    }),
+  );
   return {
     aircraft: sorted(flights.map((f) => f.aircraft)),
     airlines: sorted(flights.flatMap((f) => (f.airline ? [f.airline] : []))),
-    airports: sorted(flights.flatMap((f) => [f.departure, f.arrival])),
+    airports: [...airports.values()].sort((a, b) =>
+      a.label.localeCompare(b.label),
+    ),
     years: sorted(flights.map((f) => f.flown_on.slice(0, 4))).reverse(),
   };
 }
 
 /** The flights matching a query, in its order. `places` gives any other
- * words a flight should be found by (its airports' cities and names). */
+ * words a flight should be found by (its airports' cities and names), and
+ * `sameAirport` one code for each airport (LHR and EGLL alike). */
 export function applyLogQuery<F extends LogFlight>(
   flights: F[],
   query: LogQuery,
   places: (flight: F) => string[] = () => [],
+  sameAirport: (code: string) => string = (code) => code,
 ): F[] {
+  const airport = query.airport && sameAirport(query.airport);
   const words = query.q.toLowerCase().split(/\s+/).filter(Boolean);
   const matching = flights.filter((flight) => {
     if (query.aircraft && flight.aircraft !== query.aircraft) return false;
     if (query.airline && flight.airline !== query.airline) return false;
     if (
-      query.airport &&
-      flight.departure !== query.airport &&
-      flight.arrival !== query.airport
+      airport &&
+      sameAirport(flight.departure) !== airport &&
+      sameAirport(flight.arrival) !== airport
     ) {
       return false;
     }

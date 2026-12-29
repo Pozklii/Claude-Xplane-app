@@ -127,7 +127,7 @@ export function FlightExtrasFields({
         {invalid && (
           <p
             id={`${id}-${key}-hint`}
-            className="text-xs text-red-600 dark:text-red-400"
+            className="m-fade text-xs text-red-600 dark:text-red-400"
           >
             24-hour time, like 14:05
           </p>
@@ -181,7 +181,7 @@ export function FlightExtrasFields({
           {rateInvalid && (
             <p
               id={`${id}-rate-hint`}
-              className="text-xs text-red-600 dark:text-red-400"
+              className="m-fade text-xs text-red-600 dark:text-red-400"
             >
               A whole number of fpm, up to 5000
             </p>
@@ -228,7 +228,7 @@ export function FlightExtrasFields({
       </div>
 
       {airborne !== null && (
-        <p className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+        <p className="m-rise flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
           <span>
             Takeoff to landing: {Math.floor(airborne)}h{" "}
             {String(Math.round((airborne % 1) * 60)).padStart(2, "0")}m.

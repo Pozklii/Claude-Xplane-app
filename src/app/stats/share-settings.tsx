@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState, useState, useSyncExternalStore } from "react";
+import { submitForm } from "@/lib/submit-form";
+import { FormError } from "../form-message";
 import {
   regenerateShareLink,
   saveShare,
@@ -106,6 +108,7 @@ export function ShareSettings({
 
           <form
             action={action}
+            onSubmit={submitForm(action)}
             className="flex flex-col gap-2 sm:flex-row sm:items-end"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -132,15 +135,11 @@ export function ShareSettings({
               {pending ? "Saving…" : share ? "Save name" : "Create share link"}
             </button>
           </form>
-          {state?.error && (
-            <p className="text-sm text-red-600 dark:text-red-400">
-              {state.error}
-            </p>
-          )}
+          <FormError state={state} />
 
           {share &&
             (confirmingNew ? (
-              <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+              <div className="m-pop flex flex-wrap items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
                 <span>The current link will stop working.</span>
                 <button
                   type="button"

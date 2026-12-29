@@ -50,9 +50,13 @@ export const ROUTE_PLAN_ID = "route-plan";
 export function PlannerProvider({
   children,
   initialAirport = null,
+  initialPlan,
 }: {
   children: React.ReactNode;
   initialAirport?: string | null;
+  /** A flight to start with in the route panel (e.g. a logged one to fly
+   * again). */
+  initialPlan?: RoutePlan;
 }) {
   const [tab, setTabState] = useState<PlannerTab>("airport");
   const [visited, setVisited] = useState<ReadonlySet<PlannerTab>>(
@@ -62,13 +66,15 @@ export function PlannerProvider({
     initialAirport ? initialAirport.toUpperCase() : null,
   );
 
-  const [plan, setPlan] = useState<RoutePlan>({
-    from: initialAirport ? initialAirport.toUpperCase() : "",
-    to: "",
-    airline: "",
-    aircraft: "",
-  });
-  const [planLoads, setPlanLoads] = useState(0);
+  const [plan, setPlan] = useState<RoutePlan>(
+    initialPlan ?? {
+      from: initialAirport ? initialAirport.toUpperCase() : "",
+      to: "",
+      airline: "",
+      aircraft: "",
+    },
+  );
+  const [planLoads, setPlanLoads] = useState(initialPlan ? 1 : 0);
   const updatePlan = useCallback(
     (changes: Partial<RoutePlan>) =>
       setPlan((prev) => ({ ...prev, ...changes })),

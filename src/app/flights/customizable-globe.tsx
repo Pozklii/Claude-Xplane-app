@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SlidePill } from "../slide-pill";
 import { FlightGlobe, type GlobeArc, type GlobePoint } from "./flight-globe";
 import { usePlanner } from "./planner-context";
 import { ROUTE_COLORS, useRouteColor } from "./route-color";
@@ -133,7 +134,7 @@ export function CustomizableGlobe({
         {airportCode && userId && (
           <Link
             href={`/plan?airport=${encodeURIComponent(airportCode)}`}
-            className="rounded-full border border-white/20 bg-black/40 px-3 py-1 text-xs text-white/80 backdrop-blur transition-colors hover:bg-white/10"
+            className="m-pop rounded-full border border-white/20 bg-black/40 px-3 py-1 text-xs text-white/80 backdrop-blur transition-colors hover:bg-white/10"
           >
             {airportCode}: airport info &amp; METAR &rarr;
           </Link>
@@ -141,8 +142,9 @@ export function CustomizableGlobe({
         <div
           role="group"
           aria-label="Map style"
-          className="flex rounded-full border border-white/15 bg-black/40 p-0.5 backdrop-blur"
+          className="relative flex rounded-full border border-white/15 bg-black/40 p-0.5 backdrop-blur"
         >
+          <SlidePill active={view} className="rounded-full bg-white/15" />
           {(
             [
               ["globe", "Globe"],
@@ -154,10 +156,8 @@ export function CustomizableGlobe({
               type="button"
               aria-pressed={view === id}
               onClick={() => handleView(id)}
-              className={`rounded-full px-3 py-1 text-xs transition-colors ${
-                view === id
-                  ? "bg-white/15 text-white"
-                  : "text-white/60 hover:text-white"
+              className={`relative rounded-full px-3 py-1 text-xs transition-colors ${
+                view === id ? "text-white" : "text-white/60 hover:text-white"
               }`}
             >
               {label}

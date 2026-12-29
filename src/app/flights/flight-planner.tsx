@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { SlidePill } from "../slide-pill";
 import { AirportExplorer } from "./airport-explorer";
 import { ChallengingFlights } from "./challenging-flights";
 import { ConfirmedFlightPanel } from "./confirmed-flight";
@@ -65,8 +66,12 @@ export function FlightPlanner({
         <div
           role="tablist"
           aria-label="Flight planning tools"
-          className="flex flex-wrap gap-1 rounded-full bg-zinc-100 p-1 dark:bg-zinc-900"
+          className="relative flex flex-wrap gap-1 rounded-full bg-zinc-100 p-1 dark:bg-zinc-900"
         >
+          <SlidePill
+            active={tab}
+            className="rounded-full bg-white shadow-sm dark:bg-zinc-700"
+          />
           {TABS.map(({ id, label }) => (
             <button
               key={id}
@@ -76,9 +81,9 @@ export function FlightPlanner({
               aria-selected={tab === id}
               aria-controls={`planner-panel-${id}`}
               onClick={() => setTab(id)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`relative rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                 tab === id
-                  ? "bg-white text-black shadow-sm dark:bg-zinc-700 dark:text-zinc-50"
+                  ? "text-black dark:text-zinc-50"
                   : "text-zinc-600 hover:text-black dark:text-zinc-400 dark:hover:text-zinc-50"
               }`}
             >
@@ -95,6 +100,7 @@ export function FlightPlanner({
         role="tabpanel"
         id="planner-panel-airport"
         aria-labelledby="planner-tab-airport"
+        className="m-rise"
         hidden={tab !== "airport"}
       >
         <AirportExplorer quickCodes={quickCodes} />
@@ -103,6 +109,7 @@ export function FlightPlanner({
         role="tabpanel"
         id="planner-panel-suggestions"
         aria-labelledby="planner-tab-suggestions"
+        className="m-rise"
         hidden={tab !== "suggestions"}
       >
         {visited.has("suggestions") && (
@@ -118,6 +125,7 @@ export function FlightPlanner({
         role="tabpanel"
         id="planner-panel-challenges"
         aria-labelledby="planner-tab-challenges"
+        className="m-rise"
         hidden={tab !== "challenges"}
       >
         {visited.has("challenges") && (

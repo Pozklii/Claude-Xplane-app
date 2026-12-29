@@ -135,10 +135,11 @@ export function FlightSuggestions({
             change, so treat these as ideas rather than a timetable.
           </p>
           <ul className="flex flex-col gap-2">
-            {visible.map(({ route, types, favourite, flown: done }) => (
+            {visible.map(({ route, types, favourite, flown: done }, i) => (
               <li
                 key={route.key}
-                className="flex flex-col gap-2 rounded-xl border border-black/[.08] p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/[.145]"
+                style={{ "--i": i % PAGE_SIZE } as React.CSSProperties}
+                className="m-rise flex flex-col gap-2 rounded-xl border border-black/[.08] p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/[.145]"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <AirlineLogo
