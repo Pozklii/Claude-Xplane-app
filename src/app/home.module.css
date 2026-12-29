@@ -156,22 +156,12 @@
     flameGlowTurn 37s ease-in-out infinite alternate,
     flameGlowPulse 9s ease-in-out infinite alternate;
 }
-/* A generated flame's fallback still (flame-live.tsx), drawn small and
-   scaled up, drifting like the hand-picked stills. */
-.flameStill {
-  position: absolute;
-  inset: -12%;
-  width: 124%;
-  height: 124%;
-  filter: blur(1.5px);
-  animation: flameDrift 48s ease-in-out infinite alternate;
+/* A detailed flame from the library (page.tsx): dimmed so the engine and
+   text stay readable, its fine lines otherwise left as they are. */
+.flameDetailed {
+  filter: brightness(0.72);
 }
-@media (prefers-reduced-motion: reduce) {
-  .flameStill {
-    animation: none;
-  }
-}
-/* Which generated background this is, quietly, for finding it again. */
+/* Which library background this is, quietly, for finding it again. */
 .flameLabel {
   position: absolute;
   right: 12px;

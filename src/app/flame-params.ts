@@ -14,8 +14,7 @@ export const VARIATIONS = [
   "julia",
   "bubble",
   "eyefish",
-  // Not used by the three below; available to generated flames
-  // (flame-random.ts).
+  // Not used by the three below; kept as flame-gl.ts knows them.
   "linear",
   "sinusoidal",
   "spherical",

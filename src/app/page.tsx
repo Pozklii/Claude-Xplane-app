@@ -5,7 +5,7 @@ import { buildExampleShowcase } from "./example-flights";
 import { EngineCanvas } from "./engine-canvas";
 import { FlameMotes } from "./flame-motes";
 import { FlameLive } from "./flame-live";
-import { generatedPalette } from "./flame-random";
+import { FLAME_LIBRARY } from "./flame-library";
 import { LandingShowcase } from "./landing-showcase";
 import styles from "./home.module.css";
 
@@ -27,12 +27,12 @@ const features = [
   },
 ];
 
-// The page's backgrounds: on each visit, one of three hand-picked fractal
-// flames (pre-rendered stills in public/sky/flame-*, set in motion by the
-// classes and motes below). ?bg=<name> picks one, and ?bg=golden shows the
-// earlier golden-hour sky. Flames generated in their style (flame-random.ts)
-// are only shown when asked for: ?bg=random for a new one, ?seed=<n> for a
-// particular one.
+// The page's backgrounds: on each visit, one picked at random from a library
+// of fractal flames, each grown from a random seed and rendered ahead of
+// time in fine detail (flame-library.ts, made by scripts/flames/render.py),
+// slowly drifting under motes in its colours. ?bg=<number> shows a
+// particular one. The three earlier flames, morphing live but softer, are
+// still at ?bg=veil, ember and vortex, and the golden-hour sky at ?bg=golden.
 const FLAMES = {
   veil: {
     className: styles.flameVeil,
@@ -48,50 +48,31 @@ const FLAMES = {
   },
 };
 type FlameName = keyof typeof FLAMES;
-const FLAME_NAMES = Object.keys(FLAMES) as FlameName[];
 
 // A different background on each visit: this page renders per request (it
 // reads the visitor's session), on the server, so the pick is made once
 // per page view and the browser gets the same one it was rendered with.
-function randomFlame(): FlameName {
-  return FLAME_NAMES[Math.floor(Math.random() * FLAME_NAMES.length)];
-}
-function randomSeed() {
-  return 100000 + Math.floor(Math.random() * 900000);
+function randomBackground() {
+  return FLAME_LIBRARY[Math.floor(Math.random() * FLAME_LIBRARY.length)];
 }
 
 export default async function Home(props: PageProps<"/">) {
-  const {
-    bg,
-    seed: seedParam,
-    sharp: sharpParam,
-    style,
-  } = await props.searchParams;
+  const { bg, sharp: sharpParam, style } = await props.searchParams;
   // ?style=lines previews a sharper style: the flame as fine bright lines
   // over dark space, floating, with the motes drifting upward.
   const lines = style === "lines";
   // ?sharp=1 previews crisper backgrounds: sharper stills, the live flame
   // at full resolution without blur, and no soft glow over them.
   const sharp = sharpParam === "1" || lines;
-  const pinned = typeof bg === "string" && Object.hasOwn(FLAMES, bg);
-  const seedNumber =
-    typeof seedParam === "string" ? Number.parseInt(seedParam, 10) : NaN;
-  // A generated flame's seed, or null for a hand-picked one (or the sky).
-  const seed: number | null =
-    bg === "golden" || pinned
+  const flame =
+    typeof bg === "string" && Object.hasOwn(FLAMES, bg)
+      ? (bg as FlameName)
+      : null;
+  const still =
+    flame || bg === "golden"
       ? null
-      : Number.isFinite(seedNumber) && seedNumber >= 0
-        ? seedNumber
-        : bg === "random"
-          ? randomSeed()
-          : null;
-  const flame: FlameName | null =
-    bg === "golden" || seed !== null
-      ? null
-      : pinned
-        ? (bg as FlameName)
-        : randomFlame();
-  const generated = seed !== null ? generatedPalette(seed) : null;
+      : (FLAME_LIBRARY.find(({ id }) => String(id) === bg) ??
+        randomBackground());
   const { airports, initial } = buildExampleShowcase();
   const supabase = await createClient();
   const {
@@ -101,19 +82,20 @@ export default async function Home(props: PageProps<"/">) {
   return (
     <div
       className={`${styles.page} ${styles.landing} ${flame ? FLAMES[flame].className : ""} flex flex-1 flex-col font-sans`}
-      style={
-        generated ? { background: `rgb(${generated.bg.join(",")})` } : undefined
-      }
+      style={still ? { background: `rgb(${still.ground})` } : undefined}
     >
-      {seed !== null && generated ? (
-        // A flame generated for this visit: rendered live, morphing, over
-        // the page's dark ground (or, where it can't run, a still drawn in
-        // the browser), with motes in its colours. Its number lets a
-        // favourite be found again (?seed=).
+      {still ? (
+        // One of the library's flames, dimmed a little so the text stays
+        // readable. Its number lets a favourite be found again (?bg=).
         <div className={styles.flameSky} aria-hidden="true">
-          <FlameLive seed={seed} sharp={sharp} lines={lines} />
-          <FlameMotes colors={generated.motes} float={lines} />
-          <p className={styles.flameLabel}>Background no. {seed}</p>
+          <div
+            className={`${styles.flameBase} ${styles.flameDetailed}`}
+            style={{
+              backgroundImage: `url("/sky/random/${still.id}.webp")`,
+            }}
+          />
+          <FlameMotes colors={still.motes} float={lines} />
+          <p className={styles.flameLabel}>Background no. {still.id}</p>
         </div>
       ) : flame ? (
         // A fractal flame behind the whole page: rendered live, its shapes
