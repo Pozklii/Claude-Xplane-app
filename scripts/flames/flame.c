@@ -30,7 +30,7 @@ enum { LINEAR, SINUS, SPHER, SWIRL, HORSE, POLAR, HANDK, DISC, SPIRAL, HYPER,
 
 typedef struct { int n, k[3]; float w[3], a[6], color, cum; } Xform;
 typedef struct {
-  int n, fin; Xform x[4];
+  int n, fin, sym; Xform x[4];
   float scale, cs, sn, cx, cy, pal[5][3], bg[3];
 } Flame;
 
@@ -73,6 +73,7 @@ static inline void vary(int k, float x, float y, uint64_t *s, float *ox, float *
     if (!(x * x + y * y < 1e10f)) { x = rnd(S); y = rnd(S); warm = 20; escaped++; continue; } \
     if (warm) { warm--; continue; } \
     float px = x, py = y; if ((F)->fin >= 0) vary((F)->fin, x, y, S, &px, &py); \
+    if ((F)->sym > 1) { float a_ = 2 * PI * (int)(rnd(S) * (F)->sym) / (F)->sym, b_ = cosf(a_), d_ = sinf(a_), q_ = px * b_ - py * d_; py = px * d_ + py * b_; px = q_; } \
     PLOT(px, py, c); } } while (0)
 
 static void hsl(float h, float s, float l, float *o) {
@@ -85,16 +86,15 @@ static void hsl(float h, float s, float l, float *o) {
 
 static int cmpf(const void *a, const void *b) { float d = *(float *)a - *(float *)b; return (d > 0) - (d < 0); }
 
-// Two related hues (the first never olive or lime, which look muddy), deep to bright through a pale bridge, on a near-black
-// ground (as the hand-picked flames have).
+// Fully random colours: one to five hues anywhere on the wheel, each stop
+// with its own strength and lightness (kept bright enough to show), on a
+// dark ground of any tint (dark so the page's text stays readable).
 static void palette(Flame *f, uint64_t *s) {
-  float h1 = 135 + rnd(s) * 270, dir = rnd(s) < .5f ? -1 : 1, sp = 50 + rnd(s) * 130, h2 = h1 + dir * sp;
-  hsl(h1, .75f, .34f, f->pal[0]);
-  hsl(h1, .80f, .56f, f->pal[1]);
-  hsl(h1 + dir * sp * .5f, .55f, .80f, f->pal[2]);
-  hsl(h2, .85f, .58f, f->pal[3]);
-  hsl(h2 + dir * 30, .90f, .70f, f->pal[4]);
-  hsl(h1 + dir * sp * .3f, .45f, .035f, f->bg);
+  float hue[5]; int hues = 1 + (int)(rnd(s) * 5); if (hues > 5) hues = 5;
+  for (int i = 0; i < hues; i++) hue[i] = rnd(s) * 360;
+  for (int i = 0; i < 5; i++)
+    hsl(hue[i % hues] + rnd(s) * 30 - 15, .35f + rnd(s) * .65f, .4f + rnd(s) * .42f, f->pal[i]);
+  hsl(rnd(s) * 360, rnd(s) * .6f, .02f + rnd(s) * .035f, f->bg);
 }
 
 static int build(Flame *f, uint64_t seed) {
@@ -119,6 +119,8 @@ static int build(Flame *f, uint64_t seed) {
   static const int fins[5] = {SPHER, JULIA, BUBBLE, EYEFISH, SWIRL};
   f->fin = rnd(s) < .4f ? fins[(int)(rnd(s) * 5)] : -1;
   palette(f, s);
+  // One in four is turned about its centre into two to six matching parts.
+  f->sym = rnd(s) < .25f ? 2 + (int)(rnd(s) * 4.99f) : 1;
   float rot = rnd(s) * 2 * PI; f->cs = cosf(rot); f->sn = sinf(rot);
   float zoom = 1.0f + rnd(s) * .45f;
 

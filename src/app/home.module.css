@@ -96,39 +96,10 @@
 }
 
 /* The fractal-flame backgrounds (one picked at random per visit; see
-   FLAMES in page.tsx): each a pre-rendered flame (drawn with a fractal
-   flame renderer, the chaos-game algorithm behind Apophysis-style art),
-   dimmed so the engine and text stay the stars, over a base colour
-   matching its dark ground. Set in motion by three layers: the image
-   itself slowly drifting (turning and zooming a little, oversized so its
-   edges never show), a blurred glow copy turning the other way and
-   pulsing, screen-blended so the veils seem to shimmer, and twinkling
-   motes orbiting the middle (flame-motes.tsx). */
-.flameVeil {
-  background: #1e1624;
-  --flame: url("/sky/flame-veil.webp");
-  --flame-glow: url("/sky/flame-veil-glow.webp");
-}
-.flameEmber {
-  background: #0e1226;
-  --flame: url("/sky/flame-ember.webp");
-  --flame-glow: url("/sky/flame-ember-glow.webp");
-}
-.flameVortex {
-  background: #080a18;
-  --flame: url("/sky/flame-vortex.webp");
-  --flame-glow: url("/sky/flame-vortex-glow.webp");
-}
-/* ?sharp=1: the sharper stills (and, in page.tsx, no glow layer). */
-.flameVeil .flameSharp {
-  --flame: url("/sky/flame-veil-sharp.webp");
-}
-.flameEmber .flameSharp {
-  --flame: url("/sky/flame-ember-sharp.webp");
-}
-.flameVortex .flameSharp {
-  --flame: url("/sky/flame-vortex-sharp.webp");
-}
+   page.tsx): each a pre-rendered flame over its own dark ground, slowly
+   turning and zooming a little (oversized so its edges never show), dimmed
+   so the engine and text stay readable, under twinkling motes orbiting the
+   middle (flame-motes.tsx). */
 .flameSky {
   position: absolute;
   inset: 0;
@@ -136,30 +107,14 @@
   overflow: hidden;
   pointer-events: none;
 }
-.flameBase,
-.flameGlow {
+.flameBase {
   position: absolute;
   inset: -12%;
   background-size: cover;
   background-position: center;
-  will-change: transform;
-}
-.flameBase {
-  background-image: var(--flame);
-  animation: flameDrift 48s ease-in-out infinite alternate;
-}
-.flameGlow {
-  background-image: var(--flame-glow);
-  mix-blend-mode: screen;
-  opacity: 0.2;
-  animation:
-    flameGlowTurn 37s ease-in-out infinite alternate,
-    flameGlowPulse 9s ease-in-out infinite alternate;
-}
-/* A detailed flame from the library (page.tsx): dimmed so the engine and
-   text stay readable, its fine lines otherwise left as they are. */
-.flameDetailed {
   filter: brightness(0.72);
+  will-change: transform;
+  animation: flameDrift 48s ease-in-out infinite alternate;
 }
 /* Which library background this is, quietly, for finding it again. */
 .flameLabel {
@@ -169,24 +124,6 @@
   font-size: 10px;
   letter-spacing: 0.04em;
   color: rgba(255, 255, 255, 0.28);
-}
-/* The live flame (flame-live.tsx), faded in over the still once ready. */
-.flameLive {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 2.5s ease;
-}
-.flameLiveOn {
-  opacity: 1;
-}
-/* Once the live flame has faded in over it, the still underneath can stop. */
-.flameSky:has(.flameLiveOn) .flameBase {
-  visibility: hidden;
-  animation-play-state: paused;
-  transition: visibility 0s 2.6s;
 }
 .flameMotes {
   position: absolute;
@@ -202,25 +139,8 @@
     transform: rotate(4deg) scale(1.1);
   }
 }
-@keyframes flameGlowTurn {
-  from {
-    transform: rotate(6deg) scale(1.1);
-  }
-  to {
-    transform: rotate(-6deg) scale(1.02);
-  }
-}
-@keyframes flameGlowPulse {
-  from {
-    opacity: 0.08;
-  }
-  to {
-    opacity: 0.38;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .flameBase,
-  .flameGlow {
+  .flameBase {
     animation: none;
   }
 }
@@ -287,6 +207,11 @@
   width: min(88vw, 420px);
   aspect-ratio: 1;
   pointer-events: none;
+}
+/* Where the engine can't be drawn live (no WebGL): a picture of it. */
+.engineStill {
+  background: url("/sky/engine.webp") center / contain no-repeat;
+  transform: scale(1.5);
 }
 @media (min-width: 1100px) {
   /* One screenful, with nothing to scroll to: the engine centred, and

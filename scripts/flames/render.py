@@ -1,22 +1,24 @@
 """Builds the landing page's library of random fractal-flame backgrounds.
 
-    python3 scripts/flames/render.py            # render the SEEDS below
-    python3 scripts/flames/render.py search 60  # look for more: seconds to search
+    python3 scripts/flames/render.py pick FIRST SECONDS  # choose a new set
+    python3 scripts/flames/render.py                     # render SEEDS
 
-Needs gcc and Pillow. Rendering writes public/sky/random/<seed>.webp for each
-seed that isn't there yet, and src/app/flame-library.ts, the list the page
-picks from. `search` scores random seeds on fine line work, dark space and
-spread, and writes a contact sheet of the best to flames.png: add the ones
-you like to SEEDS (or delete ones you don't, with their images) and render.
+Needs gcc, numpy and Pillow. No picture is used as a source or a guide: a
+seed sets the formulas, colours and symmetry, and `pick` chooses among seeds
+from FIRST on purely by measurement (fine line work, dark space, brightness
+low enough to read text over, and how different each is from the ones already
+chosen). It prints the SEEDS and writes a contact sheet to flames.png.
+Rendering writes public/sky/random/<seed>.webp for each seed not there yet,
+and src/app/flame-library.ts, the list the page picks from.
 """
 
-import random
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
@@ -27,9 +29,9 @@ MILLIONS = 600
 JOBS = 4
 
 SEEDS = [
-    18, 31, 16, 22, 200007, 200001, 100013, 100033, 100040, 100007, 300019,
-    300011, 300050, 300036, 300070, 300022, 500037, 700129, 400210, 500002,
-    700018, 400038, 600002, 400022,
+    5100168, 5200085, 5000134, 5100231, 5000253, 5300215, 5100125, 5200146,
+    5000224, 5200083, 5000177, 5000175, 5200056, 5300040, 5300062, 5300127,
+    5000084, 5100238, 5000129, 5000249, 5000093, 5200041, 5100108, 5300179,
 ]
 
 exe = Path(tempfile.mkdtemp()) / "flame"
@@ -55,11 +57,20 @@ def render(seed):
         print(seed, path.stat().st_size // 1024, "KB", flush=True)
 
 
-def search(seconds):
-    def look(_):
+def features(image):
+    """An image as numbers to compare: its colours and its rough layout."""
+    small = np.asarray(image.resize((12, 8)).convert("L"), float).ravel() / 255
+    hsv = np.asarray(image.convert("HSV"), float) / 255
+    weight = hsv[..., 1] * hsv[..., 2]
+    hues = np.histogram(hsv[..., 0], bins=18, range=(0, 1), weights=weight)[0]
+    return np.concatenate([hues / (np.linalg.norm(hues) + 1e-9), small / (np.linalg.norm(small) + 1e-9)])
+
+
+def pick(first, seconds, count=24):
+    def look(i):
         try:
             return subprocess.run(
-                ["stdbuf", "-oL", exe, "search", str(random.randrange(10**6, 10**9)), "1000000"],
+                ["stdbuf", "-oL", exe, "search", str(first + i * 100000), "100000"],
                 capture_output=True, timeout=seconds,
             ).stdout
         except subprocess.TimeoutExpired as e:
@@ -67,12 +78,22 @@ def search(seconds):
 
     with ThreadPoolExecutor(JOBS) as pool:
         lines = b"".join(pool.map(look, range(JOBS))).decode().splitlines()
-        best = sorted((l.split() for l in lines if l.count(" ") == 1), key=lambda l: -float(l[0]))[:36]
-        images = list(pool.map(lambda l: draw(l[1], 480, 300, 20), best))
-    sheet = Image.new("RGB", (6 * 484, 6 * 304))
-    for i, ((_, seed), image) in enumerate(zip(best, images)):
-        ImageDraw.Draw(image).text((6, 6), seed, fill="white")
-        sheet.paste(image, (i % 6 * 484, i // 6 * 304))
+        best = sorted((l.split() for l in lines if l.count(" ") == 1), key=lambda l: -float(l[0]))[:110]
+        images = list(pool.map(lambda l: draw(l[1], 480, 300, 12), best))
+    # Too bright on average, and white text would be hard to read.
+    pool_ = [(float(q), s, im, features(im)) for (q, s), im in zip(best, images)
+             if np.asarray(im.convert("L")).mean() < 70]
+    chosen = [pool_.pop(0)]
+    while pool_ and len(chosen) < count:
+        gap = lambda c: min(np.linalg.norm(c[3] - d[3]) for d in chosen)
+        nxt = max(range(len(pool_)), key=lambda i: gap(pool_[i]) * pool_[i][0] ** 0.5)
+        chosen.append(pool_.pop(nxt))
+    print("SEEDS =", [int(c[1]) for c in chosen])
+    sheet = Image.new("RGB", (6 * 330, 4 * 209))
+    for i, (_, seed, image, _) in enumerate(chosen):
+        image = image.resize((326, 204), Image.LANCZOS)
+        ImageDraw.Draw(image).text((4, 4), seed, fill="white")
+        sheet.paste(image, (i % 6 * 330, i // 6 * 209))
     sheet.save("flames.png")
 
 
@@ -93,8 +114,8 @@ def manifest():
     )
 
 
-if len(sys.argv) > 1 and sys.argv[1] == "search":
-    search(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+if len(sys.argv) == 4 and sys.argv[1] == "pick":
+    pick(int(sys.argv[2]), int(sys.argv[3]))
 else:
     OUT.mkdir(parents=True, exist_ok=True)
     manifest()
