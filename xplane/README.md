@@ -19,7 +19,7 @@ It can be switched on and off whenever you like, and it starts by itself after a
 Everything is in one window: **Plugins → FlyWithLua → FlyWithLua Macros → Forza Views**.
 
 - **At the top:** what it's doing (with a bar counting down to auto-start), a big **Start cinematic** / **Stop** button, **Next shot**, **Hold shot**, and **Mixed / Outside / Cockpit** to choose the shots. Choosing one shows it straight away: it starts a cinematic of those shots if none is running, or switches the running one to them. (Reaching for the window ends a cinematic that started while you were away, so choosing then starts a new one.) The choice is also what auto-start uses.
-- **Tabs below:** **Camera** (camera speed, panning speed, aircraft size, letterbox bars, fades), **Shots** (the mix of cockpit, showcase and flight shots, with a bar showing how the time is shared out; shot lengths; wide-angle close-ups, glides, cockpit shots in cloud), **Auto-start** (whether and when it starts by itself, and whether only when it's safe) and **Keys** (a key for each action). Point at a **(?)** for what a setting does.
+- **Tabs below:** **Camera** (camera speed, panning speed, aircraft size, a check for cabin windows, letterbox bars, fades), **Shots** (the mix of cockpit, showcase and flight shots, with a bar showing how the time is shared out; shot lengths; wide-angle close-ups, glides, cockpit shots in cloud), **Auto-start** (whether and when it starts by itself, and whether only when it's safe) and **Keys** (a key for each action). Point at a **(?)** for what a setting does.
 - **At the bottom:** **Reset to defaults** (click it twice) puts the settings back to how they came, but keeps your keys, aircraft sizes and `joystick_deadband`. **Mini** shrinks the window to just the status, Start/Stop, Next shot and Hold shot; **Full** brings the rest back.
 
 - **Start/stop by hand:** with the button, or a key you set in the window. A cinematic you start yourself keeps running while you use the controls (the autopilot is a good idea) until you stop it or pick another view.
@@ -121,6 +121,10 @@ Both take effect from the next shot.
 Shots are framed by the aircraft's size: its length or its wingspan, whichever is longer. That comes from its file (above), or from the sizes X-Plane gives for its shadow, or failing those a guess from its maximum weight. To have cameras further off or closer, change **Size** in the window; it's kept for that aircraft (by its file), and **Auto** goes back to the worked-out size. However small it's set, cameras still stay outside the aircraft.
 
 (Before 4.0, X-Plane's figures were taken as the whole wingspan, but they're half of it: measured from the middle out. With most aircraft everything was framed for one about half the size, so cameras were too close, and now and then inside the nose. If you'd raised the size of an aircraft to make up for that, press **Auto**.)
+
+### Cabin windows
+
+There are no window seat shots at the moment. The **Camera** tab has a check for whether they could come back: X-Plane doesn't say where an aircraft's windows are, but in many aircraft's model files each window is a separate piece of glass. **Check this aircraft** says whether the loaded one has a row of at least five a side. **Check them all** goes through everything in X-Plane's `Aircraft` folder, a few milliseconds of each frame, and lists the results in `forza_views_windows.txt` next to the script. It only reads the files. *Can't tell* means model files that are protected or missing.
 
 ## What it's modelled on
 
