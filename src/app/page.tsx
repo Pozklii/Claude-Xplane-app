@@ -27,10 +27,11 @@ const features = [
   },
 ];
 
-// The page's background is a real photograph of the sky over Kloofendal,
-// near Johannesburg (by Greg Zaal and Jarod Guest for Poly Haven, CC0; cut
-// to shape by scripts/skies/photo.py).
-// Earlier backgrounds can still be seen: ?bg=<number> for a fractal flame
+// The page's background is a real photograph of layered clouds over
+// Johannesburg (by Greg Zaal for Poly Haven, CC0; cut to shape by
+// scripts/skies/photo.py).
+// Earlier backgrounds can still be seen: ?bg=kloofendal for another
+// photographed sky, ?bg=<number> for a fractal flame
 // (flame-library.ts), ?bg=golden for the golden-hour sky, and ?bg=<a name
 // in sky-scenes.ts> for a simulated mountain sky with live air traffic.
 export default async function Home(props: PageProps<"/">) {
@@ -65,8 +66,13 @@ export default async function Home(props: PageProps<"/">) {
         // Kept to one screenful that stays put as the page scrolls.
         <div className={styles.sceneSky} aria-hidden="true">
           <div className={`${styles.sceneView} ${styles.photoView}`}>
-            <div className={styles.photo} />
-            <p className={styles.photoLabel}>Kloofendal, South Africa</p>
+            <div
+              className={`${styles.photo} ${bg === "kloofendal" ? styles.kloofendal : ""}`}
+            />
+            <p className={styles.photoLabel}>
+              {bg === "kloofendal" ? "Kloofendal" : "Johannesburg"}, South
+              Africa
+            </p>
           </div>
         </div>
       ) : scene ? (

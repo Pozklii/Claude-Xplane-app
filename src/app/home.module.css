@@ -202,10 +202,16 @@
 .photo {
   position: absolute;
   inset: 0;
-  background: url("/sky/photo/kloofendal.webp") center bottom / cover;
+  background: url("/sky/photo/cloud-layers.webp") center bottom / cover;
+}
+.kloofendal {
+  background-image: url("/sky/photo/kloofendal.webp");
 }
 @media (max-aspect-ratio: 1/1) {
   .photo {
+    background-image: url("/sky/photo/cloud-layers-tall.webp");
+  }
+  .kloofendal {
     background-image: url("/sky/photo/kloofendal-tall.webp");
   }
 }
