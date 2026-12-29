@@ -42,19 +42,6 @@ const LOOKS: Record<SkyName, Look> = {
       [0.73, 0.12, 1.3, [250, 226, 178], 0.85],
     ],
   },
-  dusk: {
-    trail: [255, 176, 140],
-    trailAlpha: 0.72,
-    body: [52, 34, 52],
-    lights: 0.9,
-    stars: 0.3,
-    planets: [
-      [0.435, 0.36, 2.3, [255, 250, 236], 1],
-      [0.6, 0.12, 1.5, [255, 238, 214], 0.85],
-      [0.395, 0.52, 0.9, [255, 226, 200], 0.6],
-    ],
-    moon: [0.535, 0.24, 0.13, 1.15, 1],
-  },
   sunset: {
     trail: [255, 214, 158],
     trailAlpha: 0.72,
@@ -295,7 +282,6 @@ function drawMoon(
     m.fill();
   }
   ctx.save();
-  if (!day && lit < 1) dot(ctx, x, y, r * 0.97, [214, 204, 226], 0.13);
   ctx.globalAlpha = alpha;
   if (day) ctx.globalCompositeOperation = "screen";
   ctx.imageSmoothingQuality = "high";

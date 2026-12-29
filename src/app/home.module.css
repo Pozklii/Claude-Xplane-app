@@ -148,6 +148,10 @@
 /* The photorealistic mountain skies (see page.tsx): the picture covers the
    screen at its own shape, so the live sky drawn on it (sky-traffic.tsx)
    lines up with its peaks. Darkened at the sides, behind the text. */
+/* (Brighter small text, which crosses sunlit cloud.) */
+.onScene {
+  --on-bg-soft: rgba(238, 240, 250, 0.88);
+}
 .sceneSky {
   position: absolute;
   inset: 0;

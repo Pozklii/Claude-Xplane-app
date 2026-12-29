@@ -53,7 +53,6 @@ def develop(path, w, h):
 
 SCENES = {
     "night": "seed=6 el=24 az=-110 cz=4.3 cover=.76 top=2.9 pitch=6 fov=62 cirrus=0 night=.01 exposure=.32 haze=.5",
-    "dusk": "seed=4 el=-3 az=12 cz=4 cover=.8 top=2.9 pitch=5 fov=62 cirrus=.3 haze=.7 exposure=.6",
     "sunset": "seed=2 el=2 az=165 cz=3.9 cover=.74 top=2.9 pitch=3 fov=60 snow=1.8 haze=.45 cirrus=.2 exposure=.7",
     "day": "seed=2 el=11 az=70 cz=4.5 cover=.70 top=3 pitch=4 fov=60 scale=3.2 haze=.6 cirrus=.1 exposure=.85",
     "morning": "seed=7 el=7 az=-65 cz=4.3 cover=.72 top=3 pitch=4 fov=60 snow=1.7 haze=.6 cirrus=.15 exposure=.85",

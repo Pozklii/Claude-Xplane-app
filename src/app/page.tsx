@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AppButtons } from "./app-links";
@@ -6,6 +7,7 @@ import { EngineCanvas } from "./engine-canvas";
 import { FlameMotes } from "./flame-motes";
 import { FLAME_LIBRARY } from "./flame-library";
 import { LandingShowcase } from "./landing-showcase";
+import { skyBySun } from "./sky-by-sun";
 import { SKY_SCENES, type SkyName } from "./sky-scenes";
 import { SkyTraffic } from "./sky-traffic";
 import styles from "./home.module.css";
@@ -28,33 +30,23 @@ const features = [
   },
 ];
 
-// The page's backgrounds: on each visit, one picked at random from a library
-// of fractal flames, each grown from a random seed (no picture involved) and
-// rendered ahead of time in fine detail (flame-library.ts, made by
-// scripts/flames/render.py), slowly drifting under motes in its colours.
-// ?bg=<number> shows a particular one, ?bg=golden the golden-hour sky, and
-// ?bg=<a name in sky-scenes.ts> a photorealistic mountain sky with live air
-// traffic, stars and planets in place of the engine (sky-traffic.tsx); those
-// are being tried out, so they aren't in the random pick yet.
-
-// A different background on each visit: this page renders per request (it
-// reads the visitor's session), on the server, so the pick is made once
-// per page view and the browser gets the same one it was rendered with.
-function randomBackground() {
-  return FLAME_LIBRARY[Math.floor(Math.random() * FLAME_LIBRARY.length)];
-}
+// The page's background: a photorealistic mountain sky (simulated, no
+// photograph involved; scripts/skies) with live air traffic, stars and
+// planets (sky-traffic.tsx), chosen by where the Sun is for the visitor
+// (sky-by-sun.ts). ?bg=<a name in sky-scenes.ts> shows a particular one.
+// The earlier backgrounds, with the 3D engine in front, are still there to
+// see: ?bg=<number> for a fractal flame (flame-library.ts), ?bg=golden for
+// the golden-hour sky.
 
 export default async function Home(props: PageProps<"/">) {
   const { bg } = await props.searchParams;
+  const still = FLAME_LIBRARY.find(({ id }) => String(id) === bg);
   const scene =
     typeof bg === "string" && Object.hasOwn(SKY_SCENES, bg)
       ? (bg as SkyName)
-      : null;
-  const still =
-    scene || bg === "golden"
-      ? null
-      : (FLAME_LIBRARY.find(({ id }) => String(id) === bg) ??
-        randomBackground());
+      : still || bg === "golden"
+        ? null
+        : skyBySun(await headers());
   const { airports, initial } = buildExampleShowcase();
   const supabase = await createClient();
   const {
@@ -63,7 +55,7 @@ export default async function Home(props: PageProps<"/">) {
 
   return (
     <div
-      className={`${styles.page} ${styles.landing} flex flex-1 flex-col font-sans`}
+      className={`${styles.page} ${styles.landing} ${scene ? styles.onScene : ""} flex flex-1 flex-col font-sans`}
       style={
         scene
           ? { background: "#10131f" }
