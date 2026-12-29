@@ -95,8 +95,7 @@
   }
 }
 
-/* The fractal-flame backgrounds (one picked at random per visit; see
-   page.tsx): each a pre-rendered flame over its own dark ground, slowly
+/* The fractal-flame backgrounds (?bg=<number>; see page.tsx): each a pre-rendered flame over its own dark ground, slowly
    turning and zooming a little (oversized so its edges never show), dimmed
    so the text stays readable, under twinkling motes orbiting the
    middle (flame-motes.tsx). */
@@ -196,6 +195,50 @@
       transparent 42%
     );
   }
+}
+
+/* The photographed sky (see page.tsx), with a taller cut of it for upright
+   screens, shaded behind the text and the example-flight card. */
+.photo {
+  position: absolute;
+  inset: 0;
+  background: url("/sky/photo/kloofendal.webp") center bottom / cover;
+}
+@media (max-aspect-ratio: 1/1) {
+  .photo {
+    background-image: url("/sky/photo/kloofendal-tall.webp");
+  }
+}
+.photoView::after {
+  background: rgba(6, 18, 44, 0.42);
+}
+@media (min-width: 1100px) {
+  .photoView::after {
+    background:
+      linear-gradient(
+        90deg,
+        rgba(6, 18, 44, 0.74),
+        rgba(6, 18, 44, 0.56) 24%,
+        transparent 50%
+      ),
+      radial-gradient(
+        36% 52% at 82% 44%,
+        rgba(6, 18, 44, 0.62),
+        rgba(6, 18, 44, 0.46) 55%,
+        transparent
+      );
+  }
+}
+/* Where it was taken, quietly. */
+.photoLabel {
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.8);
+  text-shadow: 0 1px 4px rgba(6, 18, 44, 0.9);
 }
 
 /* Soft shadows keep the hero's text readable where it crosses the sun's
