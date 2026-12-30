@@ -19,7 +19,7 @@ function directory_to_table(d)
 end
 local function write(path, text) local f = assert(io.open(path, "wb")) f:write(text) f:close() end
 local function acf(list)
-    local t = { "I", "1200 Version", "ACF", "", "PROPERTIES_BEGIN" }
+    local t = { "I", "1200 Version", "ACF", "", "PROPERTIES_BEGIN", "P acf/_cgY 0.0", "P acf/_cgZ 40.0", "P acf/_pe_xyz/2 -9.0" }
     for i, o in ipairs(list) do
         t[#t + 1] = "P _obja/" .. i - 1 .. "/_obj_flags " .. o[2]
         t[#t + 1] = "P _obja/" .. i - 1 .. "/_v10_att_file_stl " .. o[1]
@@ -72,7 +72,15 @@ local function run(what, limit)
 end
 local n, worst = run(W.all)
 local f = assert(io.open(SCRIPT_DIRECTORY .. "/forza_views_windows.txt")) local text = f:read("*a") f:close()
-if REAL then print(string.format("%s\n%s%d frames, %.0f ms at worst", W.text(), text, n, worst * 1000)) os.exit(0) end
+if REAL then
+    for _, t in ipairs({ { "/Aircraft/Payware/A320/", "a320.acf" }, { "/Aircraft/Tu154/", "tu154.acf" } }) do
+        AIRCRAFT_PATH, AIRCRAFT_FILENAME = root .. t[1], t[2]
+        run(W.this)
+        local w = W.found()
+        print(t[2], W.status(), w and #w)
+        for _, i in ipairs(w and { 1, #w } or {}) do print(string.format("   x %.2f y %.2f z %.2f", w[i].x, w[i].y, w[i].z)) end
+    end
+    print(string.format("%s\n%s%d frames, %.0f ms at worst", W.text(), text, n, worst * 1000)) os.exit(0) end
 check(text:find("YES +Airliner / big.acf: 20 left, 20 right"), "the airliner's windows, each once:\n" .. text)
 check(text:find("NO +Light / light.acf"), "too few to be a cabin's")
 check(text:find("CAN'T TELL +Locked / locked.acf"), "a protected model says so")
@@ -82,12 +90,10 @@ for _, t in ipairs({ { "/Aircraft/Pay v1.7/Airliner/", "big.acf", "Windows found
     { "/nowhere/", "gone.acf", "Can't tell for this aircraft: couldn't open it" } }) do
     AIRCRAFT_PATH, AIRCRAFT_FILENAME = root .. t[1], t[2]
     run(W.this)
-    check(W.text():find(t[3], 1, true), t[2] .. ": " .. W.text())
+    check(W.status():find(t[3], 1, true), t[2] .. ": " .. W.status())
 end
 AIRCRAFT_PATH, AIRCRAFT_FILENAME = nil, nil
 run(W.this)
-check(W.text():find("doesn't say which file", 1, true), "no aircraft: " .. W.text())
-W.forget()
-check(W.text() == nil, "forgotten with another aircraft")
+check(W.status():find("doesn't say which file", 1, true) and not W.ready(), "no aircraft: " .. W.status())
 print(fails == 0 and "window check OK" or fails .. " window check failures")
 os.exit(fails == 0 and 0 or 1)

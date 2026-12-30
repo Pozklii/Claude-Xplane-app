@@ -273,7 +273,7 @@ do
     if f then f:close() end
     check(new:find("joystick_deadband = 0.031", 1, true) and new:find("size:Other.acf = 50.0", 1, true),
         "settings from cinematic_view.ini carried over to forza_views.ini:\n" .. new)
-    check(not new:find("window_seat", 1, true) and not new:find("seat:", 1, true), "the old window seat settings dropped")
+    check(new:find("window_seat = true", 1, true) and not new:find("seat:", 1, true), "the old window seat positions dropped")
     check(io.open(SCRIPT_DIRECTORY .. "/cinematic_view.ini", "r") ~= nil, "and the old file left alone")
 end
 
@@ -309,7 +309,7 @@ local function command(id)
     run({ commands["FlyWithLua/forza_views/" .. id] })
     run({ command_ends["FlyWithLua/forza_views/" .. id] })
 end
-local MODE_BUTTONS = { mixed = "Mixed##mode", outside = "Outside##mode", cockpit = "Cockpit##mode" }
+local MODE_BUTTONS = { mixed = "Mixed##mode", outside = "Outside##mode", cockpit = "Inside##mode" }
 -- Sets the shots shown. While a cinematic runs, with the window's button;
 -- otherwise straight in the settings, since the button would start one.
 local function set_mode(m)
@@ -1708,7 +1708,7 @@ build()
 local labels = table.concat(widgets, "|")
 check(labels:find("Running", 1, true) == nil or not labels:find("Running %(.-%):"), "no shot names in the status line")
 for _, l in ipairs({ "Cycle shot types", "Zoom in", "Zoom out", "never starts", "while the sim is paused",
-    "Window seat", "WINDOW SEAT", "Preview##seat", "Further back", "Nearer window" }) do
+    "Further back", "Nearer window" }) do
     check(not labels:find(l, 1, true), "window no longer has " .. l)
 end
 for _, l in ipairs({ "Start / stop", "Next shot", "Hold shot", "Auto-start on/off", "This window",
@@ -1771,7 +1771,7 @@ for _, l in ipairs(checkboxes) do check(not l:find("paused"), "no option to star
 check(not labels:find("shake"), "no camera shake option")
 check(labels:find("AIRCRAFT", 1, true) and labels:find("|Size|", 1, true), "window shows the aircraft size")
 for _, l in ipairs({ "Camera", "Shots", "Auto-start", "Keys", "MOVEMENT", "PICTURE", "Start cinematic##startstop",
-    "Mixed##mode", "Outside##mode", "Cockpit##mode" }) do
+    "Mixed##mode", "Outside##mode", "Inside##mode" }) do
     check(labels:find(l, 1, true), "window has " .. l)
 end
 check(labels:find("Auto-start in", 1, true) or labels:find("Ready", 1, true), "status line shows the countdown or readiness")
@@ -1839,10 +1839,10 @@ click("Outside##mode")
 check(CVt.active and CVt.reason == "manual", "choosing Outside starts a cinematic")
 seconds(2)
 check(CVt.shot and CVt.shot.def.kind ~= "cockpit", "of outside shots: " .. tostring(CVt.shot and CVt.shot.def.id))
-click("Cockpit##mode")
+click("Inside##mode")
 seconds(1.5)
 check(CVt.active and CVt.shot and CVt.shot.def.kind == "cockpit", "Cockpit, while it runs, switches straight to the cockpit")
-click("Cockpit##mode")
+click("Inside##mode")
 check(CVt.active, "choosing the one already chosen leaves it running")
 click("Mixed##mode")
 seconds(2)
@@ -1982,6 +1982,106 @@ do
     e = start_with_head(-0.5, 2.25, -16.3)
     check(e and near(e.x, -0.55) and near(e.z, -16.5), "head a little off the eye point: from the eye point")
     start_with_head(-0.55, 2.3, -16.5)
+end
+
+-- 14c2. window seats: an aircraft whose windows are in its files, 1.9 m out
+-- and 0.62 m up, in a model that isn't placed at its centre. Every shot is
+-- just inside one, and looks out through the middle of it
+do
+    local dir = os.getenv("TMPDIR_TEST") .. "/windowed"
+    os.execute('mkdir -p "' .. dir .. '/objects"')
+    local function write(path, text) local f = assert(io.open(path, "wb")) f:write(text) f:close() end
+    local FT, cg, off = 0.3048, { 2, 100 }, { 5, 60 } -- feet: up, aft
+    write(dir .. "/windowed.acf", table.concat({ "I", "1200 Version", "ACF", "", "P acf/_cgY " .. cg[1], "P acf/_cgZ " .. cg[2],
+        "P acf/_pe_xyz/0 -1.8", "P acf/_pe_xyz/1 " .. 2.3 / FT + cg[1], "P acf/_pe_xyz/2 " .. -16.5 / FT + cg[2],
+        "P _obja/0/_obj_flags 8194", "P _obja/0/_v10_att_file_stl glass.obj",
+        "P _obja/0/_v10_att_y_acf_prt_ref " .. off[1], "P _obja/0/_v10_att_z_acf_prt_ref " .. off[2], "" }, "\n"))
+    local v, idx, true_z = {}, {}, {}
+    for _, side in ipairs({ -1, 1 }) do for i = 1, 30 do
+        local z, at = -13 + 0.54 * i, #v
+        if side == 1 then true_z[i] = z end
+        for _, c in ipairs({ { 1.9, -0.17, -0.13 }, { 1.9, -0.17, 0.13 }, { 1.94, 0.17, 0.13 }, { 1.94, 0.17, -0.13 } }) do
+            v[#v + 1] = string.format("VT %.4f %.4f %.4f 1 0 0 0 0", side * c[1], 1.9 + c[2] - (off[1] - cg[1]) * FT, z + c[3] - (off[2] - cg[2]) * FT)
+        end
+        for _, k in ipairs({ 0, 1, 2, 0, 2, 3 }) do idx[#idx + 1] = "IDX " .. at + k end
+    end end
+    write(dir .. "/objects/glass.obj", "I\n800\nOBJ\n\n" .. table.concat(v, "\n") .. "\n" .. table.concat(idx, "\n") .. "\nTRIS 0 " .. #idx .. "\n")
+    local was = AIRCRAFT_FILENAME
+    AIRCRAFT_PATH, AIRCRAFT_FILENAME = dir .. "/", "windowed.acf"
+    seconds(5)
+    widgets = {}
+    build()
+    check(table.concat(widgets, "|"):find("Windows found: 30 left, 30 right.", 1, true), "the loaded aircraft's windows are found by themselves")
+    local seen, wrong, turned, sides, used, inside = 0, 0, 0, {}, {}, 0
+    local function watch(secs)
+        local last_psi, last_shot
+        for _ = 1, 30 * secs do
+            frame(1 / 30)
+            local shot = CVt.shot
+            if shot and shot.def.kind == "cockpit" and shot ~= last_shot then inside = inside + 1 end
+            if shot and shot.def.id == "window_seat" and shot ~= last_shot then
+                seen = seen + 1 -- (the head moves from the next frame)
+                last_psi = nil
+            elseif shot and shot.def.id == "window_seat" then
+                local x, y, z = get_f("sim/graphics/view/pilots_head_x"), get_f("sim/graphics/view/pilots_head_y"), get_f("sim/graphics/view/pilots_head_z")
+                local psi, the = math.rad(get_f("sim/graphics/view/pilots_head_psi")), math.rad(get_f("sim/graphics/view/pilots_head_the"))
+                -- where the line of sight meets the glass
+                local dx, dy, dz = math.cos(the) * math.sin(psi), math.sin(the), -math.cos(the) * math.cos(psi)
+                local side = dx > 0 and 1 or -1
+                local k = (side * 1.9 - x) / dx
+                local best, which = 9, nil
+                for i, w in ipairs(true_z) do local d = math.abs(z + dz * k - w) if d < best then best, which = d, i end end
+                if best > 0.02 or math.abs(y + dy * k - 1.9) > 0.02 or math.abs(side * 1.9 - x - side * 0.28) > 0.01 then wrong = wrong + 1 end
+                sides[side], used[which] = true, true
+                if last_psi then turned = math.max(turned, math.abs(math.deg(psi) - last_psi) * 30) end
+                last_psi = math.deg(psi)
+            end
+            last_shot = shot
+        end
+    end
+    set_mode("cockpit")
+    CVt.eye = nil
+    command("toggle")
+    watch(2400)
+    local n = 0
+    for _ in pairs(used) do n = n + 1 end
+    check(seen > 40 and wrong == 0, string.format("window seats look out through the middle of a window (%d shots, %d frames wrong)", seen, wrong))
+    check(sides[1] and sides[-1] and n > 12, "from both sides, and all along (" .. n .. " windows)")
+    check(seen / inside > 0.2 and seen / inside < 0.5, string.format("as often as asked (%.2f of inside shots)", seen / inside))
+    check(turned < 5 * 0.5 * 1.5 * 1.6, string.format("turning slowly (%.1f degrees a second)", turned))
+    command("toggle")
+    seconds(2)
+    check(math.abs(get_f("sim/graphics/view/pilots_head_z") + 16.5) < 1e-4, "and the head goes back to the pilot's seat")
+    -- Preview, from a standstill, holds one; again for another
+    click("Preview##seat")
+    seconds(1)
+    local first = CVt.shot
+    check(CVt.active and first and first.def.id == "window_seat" and CVt.hold, "Preview holds a window seat")
+    imgui_clicks["##window_gap"] = 50
+    build()
+    imgui_clicks = {}
+    seconds(1)
+    check(math.abs(math.abs(get_f("sim/graphics/view/pilots_head_x")) - 1.4) < 0.01, "and the distance moves it as you watch")
+    click("Preview##seat")
+    check(CVt.shot ~= first and CVt.shot.def.id == "window_seat", "pressed again, another one")
+    command("toggle")
+    seconds(3)
+    check(ini_text():find("gap:windowed.acf = 50", 1, true), "the distance is saved for this aircraft")
+    -- turned off, or in another aircraft, none
+    click("Window seat shots")
+    local before = seen
+    command("toggle")
+    watch(400)
+    command("toggle")
+    check(seen == before, "none when they're turned off")
+    click("Window seat shots")
+    AIRCRAFT_PATH, AIRCRAFT_FILENAME = nil, was
+    seconds(2)
+    command("toggle")
+    watch(400)
+    command("toggle")
+    seconds(2)
+    check(seen == before, "none in an aircraft without windows that can be found")
 end
 set_mode("mixed")
 
@@ -2190,7 +2290,7 @@ wnd = next(windows)
 build()
 check(#widgets > 10, "settings window built")
 imgui_clicks["##afk_timeout"] = 300
-imgui_clicks["Cockpit##mode"] = true
+imgui_clicks["Inside##mode"] = true
 build()
 imgui_clicks = {}
 click("Start when I'm away from the controls")
@@ -2285,6 +2385,7 @@ if mode == "ffi" then
     check(zoomed and wide, "with long lenses and wide ones")
     check(el_hi - el_lo > 40, "from low and high")
 end
+for i = #cockpit_shots, 1, -1 do if cockpit_shots[i].def.id ~= "cockpit" then table.remove(cockpit_shots, i) end end -- (window seats: 14c2)
 local bobbing = 0
 for _, sh in ipairs(cockpit_shots) do
     local _, y0, _, _, the0 = sh.def.update(sh, CVt.eye or { x = -0.55, seat = -1 }, 0)

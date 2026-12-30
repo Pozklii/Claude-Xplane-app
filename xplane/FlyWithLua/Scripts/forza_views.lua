@@ -11,8 +11,9 @@
     the aircraft is doing: a walkaround parked, a follow car taxiing, a chase
     car on the runway, departures and approaches, formation in cruise, a
     spotter at the airport on the ground and low, cameras moving round it or
-    standing by its path. Then there's the pilot's view in the cockpit, and
-    letterbox bars and fades. At sunrise and sunset cameras line up with the
+    standing by its path. Then there's the pilot's view in the cockpit, a
+    passenger's from a window seat (where the aircraft's windows can be found
+    in its files), and letterbox bars and fades. At sunrise and sunset cameras line up with the
     low sun; at night they stay close; terrain never hides the aircraft for
     long; in thick cloud the shots move into the cockpit.
 
@@ -46,12 +47,12 @@
 
     How it moves the camera: outside shots take control of X-Plane's camera
     through the plugin SDK (XPLMControlCamera, called through LuaJIT's FFI),
-    and cockpit shots move the pilot's head in the 3D cockpit. If the SDK
+    and cockpit and window seat shots move the pilot's head in the 3D cockpit. If the SDK
     library can't be loaded, outside shots fall back to X-Plane's own chase,
     circle and flyby views.
 --]]
 
-local VERSION = "4.2"
+local VERSION = "4.3"
 
 -- The earlier version of this script, cinematic_view.lua, still in the
 -- Scripts folder (FlyWithLua loads it first): two would fight over the
@@ -96,6 +97,8 @@ local DEFAULTS = {
     fades = true,                 -- dip to black between some shots
     glide = true,                 -- now and then fly from one outside shot to the next
     wide_angle = true,            -- some hero shots and close-ups on a wide-angle lens
+    window_seat = true,           -- shots from the cabin windows, where they can be found
+    window_share = 35,            -- % of the inside shots that are from a window seat
     cloud_cockpit = true,         -- in thick cloud, cockpit shots until out of it
     manual_exit_on_input = false, -- any input also ends a cinematic you started yourself
     joystick_deadband = 0.03,     -- how far an axis must move to count as input
@@ -122,6 +125,10 @@ for k, v in pairs(DEFAULTS) do settings[k] = v end
 -- "size:<file> = <metres>".
 local aircraft_sizes = {}
 
+-- How far window seat shots are from the glass, where it's been set by hand:
+-- by aircraft file, saved in the ini as "gap:<file> = <centimetres>".
+local window_gaps = {}
+
 local function settings_path(name)
     local dir = SCRIPT_DIRECTORY or ""
     local last = dir:sub(-1)
@@ -135,6 +142,7 @@ local function sanitize_settings()
     s.afk_timeout = math.max(10, math.min(3600, math.floor(s.afk_timeout + 0.5)))
     s.cockpit_share = math.max(0, math.min(100, math.floor(s.cockpit_share + 0.5)))
     s.showcase_share = math.max(0, math.min(100, math.floor(s.showcase_share + 0.5)))
+    s.window_share = math.max(0, math.min(100, math.floor(s.window_share + 0.5)))
     s.shot_min = math.max(3, math.min(60, s.shot_min))
     s.shot_max = math.max(s.shot_min, math.min(90, s.shot_max))
     s.camera_pace = math.max(0.1, math.min(2, s.camera_pace))
@@ -159,6 +167,8 @@ local function load_settings()
     for line in f:lines() do
         local plane, metres = line:match("^size:(.-)%s*=%s*([%d%.]+)%s*$")
         if plane and tonumber(metres) then aircraft_sizes[plane] = tonumber(metres) end
+        local seat, cm = line:match("^gap:(.-)%s*=%s*([%d%.]+)%s*$")
+        if seat and tonumber(cm) then window_gaps[seat] = math.max(10, math.min(80, tonumber(cm))) end
         local key, value = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
         local default = key and DEFAULTS[key]
         if default ~= nil then
@@ -188,11 +198,11 @@ local function save_settings()
     for k in pairs(DEFAULTS) do keys[#keys + 1] = k end
     table.sort(keys)
     for _, k in ipairs(keys) do f:write(k, " = ", tostring(settings[k]), "\n") end
-    local planes = {}
-    for plane in pairs(aircraft_sizes) do planes[#planes + 1] = plane end
-    table.sort(planes)
-    for _, plane in ipairs(planes) do
-        f:write("size:", plane, " = ", string.format("%.1f", aircraft_sizes[plane]), "\n")
+    for _, kept in ipairs({ { "size:", aircraft_sizes, "%.1f" }, { "gap:", window_gaps, "%.0f" } }) do
+        local planes = {}
+        for plane in pairs(kept[2]) do planes[#planes + 1] = plane end
+        table.sort(planes)
+        for _, plane in ipairs(planes) do f:write(kept[1], plane, " = ", string.format(kept[3], kept[2][plane]), "\n") end
     end
     f:close()
 end
@@ -809,7 +819,7 @@ local function acf_path()
     if type(name) ~= "string" or name == "" then return nil end
     return path .. (path:match("[/\\]$") and "" or "/") .. name
 end
-SHAPE.acf_path = acf_path
+SHAPE.acf_path, SHAPE.pilots_eye = acf_path, pilots_eye
 
 local file = { path = false, shape = nil }
 local function file_shape()
@@ -940,19 +950,23 @@ end
 end
 
 ------------------------------------------------------------------------------
--- The window check: whether an aircraft has cabin windows that could be found.
--- X-Plane doesn't say where windows are, but in many aircraft's model files
--- each is a separate piece of glass. Asked for by a button in the window; it
--- only reads files, a few milliseconds of each frame.
+-- Cabin windows: where they are, for window seat shots. X-Plane doesn't say,
+-- but in many aircraft's model files each is a separate piece of glass. The
+-- loaded aircraft's are looked for by themselves, and every aircraft's at a
+-- button in the window. It only reads files, a little of each frame.
 ------------------------------------------------------------------------------
 
 ;(function()
 local NEED = 5 -- windows a side, evenly spaced, to call it a cabin row
-local BUDGET = 0.005 -- seconds of each frame it may use
+local FT = 0.3048
+local budget = 0.005 -- seconds of each frame it may use
 local job, message = nil, nil
 local slice = 0
+-- the loaded aircraft's: which file, what was found, and its windows, from
+-- its centre (as the pilot's head is measured)
+local mine = { path = false, status = nil, windows = nil }
 
-local function breathe() if os.clock() - slice > BUDGET then coroutine.yield() end end
+local function breathe() if os.clock() - slice > budget then coroutine.yield() end end
 
 local function join(dir, name) return dir:gsub("[/\\]+$", "") .. "/" .. name end
 
@@ -992,17 +1006,22 @@ local function find_acf(dir, depth, found)
     return found
 end
 
--- The model files an aircraft lists, and which are marked as glass.
+-- The model files an aircraft lists, where each is placed, and which are
+-- marked as glass; and its centre and pilot's eye (all in the file's feet).
 local function models(path)
     local f = io.open(path, "rb")
     if not f then return nil, "couldn't open it" end
     local first = f:read(64) or ""
     if not first:find("^%s*[IA]%s") or first:find("%z") then f:close() return nil, "an old or protected .acf" end
     f:seek("set", 0)
-    local by, n = {}, 0
+    local by, n, acf = {}, 0, {}
     for line in f:lines() do
         n = n + 1
         if n % 2000 == 0 then breathe() end
+        if line:sub(1, 7) == "P acf/_" then
+            local key, value = line:match("^P acf/(_%S+) (%S+)")
+            if key == "_cgY" or key == "_cgZ" or key == "_pe_xyz/1" or key == "_pe_xyz/2" then acf[key] = tonumber(value) end
+        end
         local i, key, value = line:match("^P _obja/(%d+)/([%w_]+) (.-)%s*$")
         if i then by[i] = by[i] or {} by[i][key] = value end
     end
@@ -1011,12 +1030,14 @@ local function models(path)
     for _, o in pairs(by) do
         local file, flags = o._v10_att_file_stl, tonumber(o._obj_flags) or 0
         if file and file ~= "" then
-            out[#out + 1] = { file = file, glass = math.floor(flags / 8192) % 2 == 1,
+            local function at(k) return tonumber(o["_v10_att_" .. k]) or 0 end
+            out[#out + 1] = { file = file, x = at("x_acf_prt_ref"), y = at("y_acf_prt_ref"), z = at("z_acf_prt_ref"),
+                turned = abs(at("phi_ref")) + abs(at("psi_ref")) + abs(at("the_ref")) > 0.5, glass = math.floor(flags / 8192) % 2 == 1,
                 named = file:lower():find("glass") ~= nil or file:lower():find("window") ~= nil }
         end
     end
     table.sort(out, function(a, b) return a.file < b.file end)
-    return out
+    return out, acf
 end
 
 -- The separate pieces of a model: each one's middle and size.
@@ -1090,32 +1111,44 @@ local function pieces(path)
 end
 
 -- The longest row of windows down one side: window-sized, at about the same
--- height, each no more than 2.5 m on from the last (past a door, or a wing exit).
+-- height, each no more than 2.5 m on from the last (past a door, or a wing
+-- exit). How many, and which.
 local function row(all, side)
     local t = {}
     for _, p in ipairs(all) do
         if p.x * side > 0.4 and p.h > 0.15 and p.h < 0.8 and p.l > 0.12 and p.l < 0.8 and p.w < 0.5 then t[#t + 1] = p end
     end
     table.sort(t, function(a, b) return a.z < b.z end)
-    local best = 0
+    local best = {}
     for i = 1, #t do
         if i % 50 == 0 then breathe() end
-        local count, last = 1, t[i]
+        local run, last = { t[i] }, t[i]
         for j = i + 1, #t do
             local d = t[j].z - last.z
             if d > 2.5 then break end
             -- (a second pane of the same window doesn't count again)
-            if d > 0.3 and math.abs(t[j].y - last.y) < 0.15 and math.abs(t[j].x - last.x) < 0.35 then count, last = count + 1, t[j] end
+            if d > 0.3 and abs(t[j].y - last.y) < 0.15 and abs(t[j].x - last.x) < 0.35 then last = t[j] run[#run + 1] = last end
         end
-        if count > best then best = count end
+        if #run > #best then best = run end
     end
-    return best, #t
+    -- how far out each window's glass starts: its innermost pane's inner face
+    local out = {}
+    for i, p in ipairs(best) do
+        local inner = abs(p.x) - p.w / 2
+        for _, q in ipairs(t) do
+            if abs(q.z - p.z) < 0.12 and abs(q.y - p.y) < 0.12 and abs(q.x - p.x) < 0.35 then inner = math.min(inner, abs(q.x) - q.w / 2) end
+        end
+        out[i] = { x = side * inner, y = p.y, z = p.z }
+    end
+    return #out, out
 end
 
 local function look_at(acf)
     local list_, why = models(join(acf.dir, acf.name))
     if not list_ then return "CAN'T TELL", why, {} end
+    local at = why -- (its centre and pilot's eye)
     local notes, best_l, best_r, unread, glass = {}, 0, 0, 0, 0
+    local rows = {}
     local function try(m)
         local path = m.file:find("^%.%./") and join(acf.dir, m.file:sub(4)) or join(join(acf.dir, "objects"), m.file)
         local all, bad = pieces(path)
@@ -1124,7 +1157,10 @@ local function look_at(acf)
             notes[#notes + 1] = m.file .. ": " .. bad
             return
         end
-        local l, r = row(all, -1), row(all, 1)
+        local l, lw = row(all, -1)
+        local r, rw = row(all, 1)
+        if l > best_l then rows[1] = { m = m, w = lw } end
+        if r > best_r then rows[2] = { m = m, w = rw } end
         notes[#notes + 1] = string.format("%s: %d pieces, rows of %d left and %d right", m.file, #all, l, r)
         best_l, best_r = math.max(best_l, l), math.max(best_r, r)
     end
@@ -1137,10 +1173,31 @@ local function look_at(acf)
         end
     end
     local found = string.format("%d left, %d right", best_l, best_r)
-    if math.min(best_l, best_r) >= NEED then return "YES", found, notes end
+    if math.min(best_l, best_r) >= NEED then return "YES", found, notes, rows, at end
     if unread > 0 then return "CAN'T TELL", unread .. " model file(s) couldn't be read", notes end
     if #list_ == 0 then return "NO", "it lists no model files", notes end
     return "NO", "no row of cabin windows (" .. found .. ", " .. glass .. " glass model files)", notes
+end
+
+-- The windows found, measured from the aircraft's centre: a model sits where
+-- the aircraft file puts it, in feet. Nil and why, if they can't be placed.
+local function place(rows, at)
+    if not (at._cgY and at._cgZ) then return nil, "its file doesn't say where its centre is" end
+    local ey, ez = (at["_pe_xyz/1"] or 0) - at._cgY, (at["_pe_xyz/2"] or 0) - at._cgZ
+    ey, ez = ey * FT, ez * FT
+    local _, y, z = SHAPE.pilots_eye()
+    if y and (abs(ey - y) > 1.5 or abs(ez - z) > 1.5) then return nil, "its cockpit isn't where X-Plane says" end
+    local out = {}
+    for _, r in pairs(rows) do
+        if r.m.turned then return nil, "its window model is turned" end
+        for _, w in ipairs(r.w) do
+            local p = { x = w.x + r.m.x * FT, y = w.y + (r.m.y - at._cgY) * FT, z = w.z + (r.m.z - at._cgZ) * FT }
+            -- (behind the pilots, and at a passenger's height or a deck either way)
+            if p.z > ez + 0.5 and abs(p.y - ey) < 4 then out[#out + 1] = p end
+        end
+    end
+    if #out < NEED then return nil, "they aren't where a cabin would be" end
+    return out
 end
 
 local function scan()
@@ -1173,33 +1230,85 @@ end
 
 -- Just the aircraft that's loaded.
 local function scan_this()
-    message = "Checking this aircraft..."
+    mine.status = "Looking for this aircraft's windows..."
     coroutine.yield()
-    local path = SHAPE.acf_path()
-    local dir, name = (path or ""):match("^(.*)[/\\]([^/\\]+)$")
-    if not dir then message = "X-Plane doesn't say which file this aircraft is." return end
-    local verdict, why = look_at({ dir = dir, name = name })
-    message = verdict == "YES" and "Windows found: " .. why .. "."
-        or (verdict == "NO" and "No windows found for this aircraft: " or "Can't tell for this aircraft: ") .. why .. "."
-    log("window check, " .. name .. ": " .. message)
+    local dir, name = (mine.path or ""):match("^(.*)[/\\]([^/\\]+)$")
+    if not dir then mine.status = "X-Plane doesn't say which file this aircraft is." return end
+    local verdict, why, _, rows, at = look_at({ dir = dir, name = name })
+    local text
+    if verdict == "YES" then
+        local windows, bad = place(rows, at)
+        mine.windows = windows
+        text = windows and "Windows found: " .. why .. "." or "Windows found (" .. why .. "), but " .. bad .. ", so there are no shots from them."
+    else
+        text = (verdict == "NO" and "No windows found for this aircraft: " or "Can't tell for this aircraft: ") .. why .. "."
+    end
+    mine.status = text
+    collectgarbage()
+    log("cabin windows, " .. name .. ": " .. text)
 end
 
-local function begin(what)
-    if not job then job = coroutine.create(what) end
+local function begin(what, seconds)
+    if not job then job, budget = coroutine.create(what), seconds end
 end
+
+-- A window seat shot: a head close behind one window, looking out through it,
+-- mostly at the wing, and turning slowly. It turns round the middle of the
+-- window, not on the spot, so the view stays out of the glass, never round
+-- into the cabin.
+local GAP = 28 -- centimetres from the glass
+local SEAT = { id = "window_seat", kind = "cockpit" }
+function SEAT.init(s, e)
+    local sh = SHAPE.current()
+    local _, wy, wz, chord = SHAPE.wing_at(sh, 0.5)
+    local half = sh.wing[#sh.wing].x1 / 2
+    -- the angle back (+) or forward (-) from straight out to the wing's middle
+    local function to_wing(w) return deg(atan2(wz + chord / 2 - w.z, math.max(half - abs(w.x), 1))) end
+    local near, all = {}, mine.windows
+    for _, w in ipairs(all) do if abs(to_wing(w)) < 40 then near[#near + 1] = w end end
+    local from = #near > 0 and math.random() < 0.75 and near or all
+    local w = from[math.random(#from)]
+    local side = w.x < 0 and -1 or 1
+    local turn = math.min(SHAPE.MOTION_RATE * s.pan * s.duration * 1.5, 16)
+    s.window, s.side = w, side
+    s.dback = M.sign() * turn
+    s.back = M.clamp(to_wing(w) + M.rand(-6, 6), -28, 28) - s.dback / 2
+    s.the = M.clamp(deg(atan2(wy - w.y, math.max(half - abs(w.x), 1))) + M.rand(-2, 3), -14, -3)
+end
+function SEAT.update(s, e, t)
+    local w, back = s.window, M.clamp(s.back + s.dback * M.ease(t / s.duration), -36, 36)
+    local gap = SHAPE.windows.gap() / 100
+    local x, y, z = w.x - s.side * gap, w.y - gap * math.tan(rad(s.the)) / cos(rad(back)), w.z - gap * math.tan(rad(back))
+    return x - e.x, y - e.y, z - e.z, s.side * (90 + back), s.the, 0
+end
+
 SHAPE.windows = {
-    this = function() begin(scan_this) end,
-    all = function() begin(scan) end,
+    shot = SEAT,
+    GAP = GAP,
+    this = function()
+        if job then return end
+        mine = { path = SHAPE.acf_path() }
+        begin(scan_this, 0.005)
+    end,
+    all = function() begin(scan, 0.005) end,
     busy = function() return job ~= nil end,
     text = function() return message end,
-    forget = function() if not job then message = nil end end, -- (another aircraft)
+    status = function() return mine.status end,
+    found = function() return mine.windows end,
+    ready = function() return mine.windows ~= nil and mine.path == SHAPE.acf_path() end,
     can_list = function() return directory_to_table ~= nil and SYSTEM_DIRECTORY ~= nil end,
     step = function()
+        -- another aircraft: look for its windows, a little at a time
+        if settings.window_seat and not job and mine.path ~= SHAPE.acf_path() then
+            mine = { path = SHAPE.acf_path() }
+            begin(scan_this, 0.002)
+        end
         if not job then return end
         slice = os.clock()
         local ok, err = coroutine.resume(job)
         if not ok then
             message = "The check stopped: " .. tostring(err)
+            if mine.status and not mine.windows then mine.status = message end
             log(message)
         end
         if not ok or coroutine.status(job) == "dead" then job = nil end
@@ -1214,6 +1323,9 @@ local function aircraft_key()
         or (type(PLANE_ICAO) == "string" and PLANE_ICAO ~= "" and PLANE_ICAO) or "aircraft"
     return (key:gsub("[\r\n=]", ""))
 end
+
+-- How far window seat shots are from the glass (centimetres).
+function SHAPE.windows.gap() return window_gaps[aircraft_key()] or SHAPE.windows.GAP end
 
 -- The size shots are framed by: set for this aircraft, or worked out.
 local function current_size()
@@ -1457,6 +1569,7 @@ local function W(parked, taxi, roll, low, cruise)
 end
 
 local MOTION_RATE = 5 -- degrees a second of camera movement or panning at speed 1
+SHAPE.MOTION_RATE = MOTION_RATE
 
 -- Point at an offset from the aircraft in a frame turned only by heading.
 local function yaw_point(c, hdg, ox, oy, oz)
@@ -3073,6 +3186,12 @@ local function pick_outside(cond)
     return pick_kind(SHOTS.flight, cond) or ORBITING
 end
 
+-- An inside shot: from the cockpit, or a window seat where there is one.
+function SHOTS.inside()
+    if settings.window_seat and SHAPE.windows.ready() and math.random() * 100 < settings.window_share then return SHAPE.windows.shot end
+    return COCKPIT
+end
+
 local function pick_shot()
     if not CV.eye then CV.eye = find_eye() end
     local cond = conditions()
@@ -3081,7 +3200,7 @@ local function pick_shot()
         CV.first_shot = false
         if XP.camera_ok and settings.mode ~= "cockpit" then return REVEAL end -- open with a reveal
     end
-    if settings.mode == "cockpit" or math.random() < (chances(cond.phase)) then return COCKPIT end
+    if settings.mode == "cockpit" or math.random() < (chances(cond.phase)) then return SHOTS.inside() end
     return pick_outside(cond)
 end
 
@@ -3681,7 +3800,7 @@ local function tick()
                     CV.prefer_close = true
                     local def = pick_shot()
                     if def then cut_to(def) end -- (no fade: there's nothing to see)
-                elseif cloud_keeps_inside() and s.def.kind ~= "cockpit" then
+                elseif cloud_keeps_inside() and s.def ~= COCKPIT then
                     next_shot(true)
                 elseif t - s.t0 >= s.duration then
                     next_shot(false)
@@ -4037,7 +4156,7 @@ local UI = {
     line = "#34383F", cap = "#5A5F68", muted = "#A2A6AD", blue = "#7FB2E5", green = "#8CC58A",
     help_w = 32, -- room for a (?) at the end of a row
     label_w = 130, -- where a control starts after its label
-    mode_short = { mixed = "Mixed", outside = "Outside", cockpit = "Cockpit" },
+    mode_short = { mixed = "Mixed", outside = "Outside", cockpit = "Inside" },
 }
 
 -- A colour as imgui packs it (0xAABBGGRR).
@@ -4264,20 +4383,6 @@ local function tab_camera()
     help("Its length or wingspan, whichever is longer. Raise it for cameras further off. It's kept for this aircraft; "
         .. "Auto goes back to the worked-out size.")
 
-    section("CABIN WINDOWS")
-    local check = SHAPE.windows
-    if CV.windows_for ~= aircraft_key() then CV.windows_for = aircraft_key() check.forget() end
-    imgui.BeginDisabled(check.busy())
-    if imgui.Button("Check this aircraft##windows", 170, 0) then check.this() end
-    if check.can_list() then
-        imgui.SameLine()
-        if imgui.Button("Check them all##windows", 170, 0) then check.all() end
-    end
-    imgui.EndDisabled()
-    help("Whether the aircraft's windows can be found in its files, for window seat shots in a later version. It only "
-        .. "reads the files. Checking them all can take a few minutes, and writes a list next to the script.")
-    if check.text() then muted_text(check.text(), true) end
-
     section("PICTURE")
     checkbox("Letterbox bars", "letterbox")
     checkbox("Fades", "fades", "Dip to black between inside and outside, and now and then between other shots.")
@@ -4291,7 +4396,7 @@ end
 function UI.mix_bar()
     local inside = settings.mode == "cockpit" and 100 or settings.mode == "outside" and 0 or settings.cockpit_share
     local show = XP.camera_ok and math.floor((100 - inside) * settings.showcase_share / 100 + 0.5) or 0
-    local parts = { { "Cockpit", inside, UI.blue }, { "Showcase", show, UI.amber }, { "Flight", 100 - inside - show, UI.green } }
+    local parts = { { "Inside", inside, UI.blue }, { "Showcase", show, UI.amber }, { "Flight", 100 - inside - show, UI.green } }
     local shown, last = 0, nil
     for i, p in ipairs(parts) do if p[2] > 0 then shown, last = shown + 1, i end end
     local avail = imgui.GetContentRegionAvail()
@@ -4317,10 +4422,10 @@ end
 local function tab_shots()
     section("MIX")
     imgui.BeginDisabled(settings.mode ~= "mixed")
-    local changed, v = slider_row("In the cockpit", "cockpit_share", settings.cockpit_share, 0, 100, "%d%%", true)
+    local changed, v = slider_row("Inside", "cockpit_share", settings.cockpit_share, 0, 100, "%d%%", true)
     if changed then settings.cockpit_share = v; mark_dirty() end
     imgui.EndDisabled()
-    help("How much of the time goes on cockpit shots, when showing Mixed.")
+    help("How much of the time goes on shots from inside (the cockpit and window seats), when showing Mixed.")
     imgui.BeginDisabled(settings.mode == "cockpit")
     changed, v = slider_row("Showcase", "showcase_share", settings.showcase_share, 0, 100, "%d%%", true)
     if changed then settings.showcase_share = v; mark_dirty() end
@@ -4351,6 +4456,45 @@ local function tab_shots()
         .. "instead of cutting, as fast as the camera speed allows.")
     checkbox("Cockpit shots in cloud", "cloud_cockpit", "Inside thick cloud there's nothing to see outside but grey, so "
         .. "shots stay in the cockpit until you're out of it, even showing outside shots only.")
+end
+
+-- Hold a window seat shot, starting the cinematic if need be: another one at
+-- each press.
+function UI.preview_seat()
+    if not CV.active then start("manual") end
+    if not CV.active then return end
+    cut_to(SHAPE.windows.shot)
+    CV.hold = true
+end
+
+function UI.tab_window()
+    local W = SHAPE.windows
+    checkbox("Window seat shots", "window_seat", "Views out of the cabin windows, mostly at the wing. They're among "
+        .. "the inside shots, so they show in Mixed and Inside, not in Outside.")
+    muted_text(settings.window_seat and (W.status() or "Waiting to look for this aircraft's windows.") or W.status()
+        or "Turn them on to look for this aircraft's windows.", true)
+    imgui.Spacing()
+    imgui.BeginDisabled(not (settings.window_seat and W.ready()))
+    local changed, v = slider_row("How often", "window_share", settings.window_share, 0, 100, "%d%%", true)
+    if changed then settings.window_share = v; mark_dirty() end
+    help("How many of the inside shots are from a window seat. The rest are from the cockpit.")
+    changed, v = slider_row("From the glass", "window_gap", W.gap(), 10, 80, "%.0f cm")
+    if changed then window_gaps[aircraft_key()] = v; mark_dirty() end
+    help("How far back from the window the view is. Further back shows more of the cabin wall round it; if there's "
+        .. "wall in the way, come closer. It's kept for this aircraft.")
+    imgui.Spacing()
+    if imgui.Button("Preview##seat", 170, 0) then UI.preview_seat() end
+    help("Shows a window seat and holds it, so you can set the distance. Press it again for another window; Hold shot "
+        .. "lets it go.")
+    imgui.EndDisabled()
+
+    section("OTHER AIRCRAFT")
+    imgui.BeginDisabled(W.busy() or not W.can_list())
+    if imgui.Button("Check them all##windows", 170, 0) then W.all() end
+    imgui.EndDisabled()
+    help("Looks for windows in every aircraft you have, which can take a few minutes, and writes a list next to the "
+        .. "script. It only reads the files.")
+    if W.text() then muted_text(W.text(), true) end
 end
 
 local function tab_auto()
@@ -4426,14 +4570,14 @@ function UI.footer()
         CV.reset_asked = not asked and now() or nil
     end
     imgui.PopStyleColor(n)
-    help("Puts the settings in these tabs, and Mixed / Outside / Cockpit, back to how they came. Your keys and "
-        .. "aircraft sizes stay.")
+    help("Puts the settings in these tabs, and Mixed / Outside / Inside, back to how they came. Your keys, "
+        .. "aircraft sizes and window distances stay.")
     imgui.SameLine(imgui.GetWindowWidth() - 98)
     UI.size_button("Mini", 90, 0)
 end
 
 -- Camera first: it's the tab people come back to.
-local TABS = { { "Camera", tab_camera }, { "Shots", tab_shots }, { "Auto-start", tab_auto }, { "Keys", tab_keys } }
+local TABS = { { "Camera", tab_camera }, { "Shots", tab_shots }, { "Window seat", UI.tab_window }, { "Auto-start", tab_auto }, { "Keys", tab_keys } }
 
 function build_settings()
     local colors, vars = push_theme()
