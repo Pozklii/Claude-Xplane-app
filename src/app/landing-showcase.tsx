@@ -159,7 +159,7 @@ function Showcase({
         </div>
         {/* A fixed minimum height so the layout doesn't shift as cards
             with different amounts of text swap in. */}
-        <div className={`${styles.showcaseCardSlot} min-h-[270px]`}>
+        <div className={`${styles.showcaseCardSlot} min-h-[320px]`}>
           <SelectedFlightCard
             details={details}
             arcColor={DEFAULT_ARC_COLOR}
