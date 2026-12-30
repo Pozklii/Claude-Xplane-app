@@ -257,17 +257,16 @@
 }
 
 /* The hero's layout (see landing-showcase.tsx). On a narrow screen, one
-   centred column: heading, open view, example-flight card, feature blurbs. On
-   a wide one, an open view in the middle of the screen, the heading (with
-   signing in and the app's sections) and the feature blurbs to its left,
-   and the example-flight tour on its own to its right, all within the
-   first screenful. */
+   centred column: heading, example-flight card, feature blurbs. On a wide
+   one, the heading (with signing in and the app's sections) and the feature
+   blurbs on the left, and the example-flight tour on its own on the right,
+   all within the first screenful. */
 .heroGrid {
   --hero-align: center;
   --hero-text-align: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "header" "view" "tour" "features";
+  grid-template-areas: "header" "tour" "features";
   justify-items: center;
   gap: 1.5rem;
 }
@@ -292,24 +291,16 @@
   text-align: var(--hero-text-align);
   gap: 0.75rem;
 }
-.openView {
-  grid-area: view;
-  width: min(88vw, 420px);
-  aspect-ratio: 2;
-  pointer-events: none;
-}
 @media (min-width: 1100px) {
-  /* One screenful, with nothing to scroll to: the open view centred, and
-     shrinking on shorter screens. */
+  /* One screenful, with nothing to scroll to. */
   .heroGrid {
     --hero-align: flex-start;
     --hero-text-align: left;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas:
-      "header view tour"
-      "features view tour";
+      "header tour"
+      "features tour";
     justify-items: stretch;
-    column-gap: 2rem;
+    column-gap: calc(4rem + 1vw);
     row-gap: 2.5rem;
   }
   .heroHeader {
@@ -328,10 +319,6 @@
   /* Stacked in their column, rather than side by side. */
   .heroFeatures > div {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .openView {
-    aspect-ratio: 1;
-    width: min(480px, 31vw, calc(100vh - 160px));
   }
 }
 
@@ -430,6 +417,19 @@ a.appLink:focus-visible {
   display: block;
   width: 132px;
   height: 132px;
+  border-radius: 50%;
+  cursor: grab;
+  /* Swiping up or down on it still scrolls the page; sideways turns it. */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.miniGlobe[data-dragging] {
+  cursor: grabbing;
+}
+.miniGlobe:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 3px;
 }
 
 /* Its satellite imagery's credit, small under it. */
@@ -570,6 +570,11 @@ a.appLink:focus-visible {
   width: calc(14.5 * var(--u));
   height: calc(14.5 * var(--u));
 }
+.showcaseCardSlot .miniGlobeHint {
+  font-size: calc(0.78 * var(--u));
+  line-height: 1.3;
+  color: var(--on-bg-soft);
+}
 .showcaseCardSlot .miniGlobeCredit {
   font-size: max(9px, calc(0.55 * var(--u)));
 }
@@ -588,7 +593,7 @@ a.appLink:focus-visible {
 @media (min-width: 1100px) {
   .heroGrid {
     --u: clamp(15px, min(1.35vw, 2.2vh), 28px);
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, calc(33 * var(--u)));
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(33 * var(--u)));
     row-gap: calc(1.9 * var(--u));
   }
   .hero .content {
@@ -599,8 +604,5 @@ a.appLink:focus-visible {
   }
   .heroFeatures {
     max-width: calc(27 * var(--u));
-  }
-  .openView {
-    width: 1vw;
   }
 }

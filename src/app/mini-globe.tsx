@@ -29,6 +29,15 @@ const TURN_MS = 1100;
 const DRAW_MS = 900;
 const FLIGHT_MS = 3600;
 const RAD = Math.PI / 180;
+// Turning it by hand: how quickly it glides to a stop once let go, how
+// quickly a zoomed-in one opens out to the whole world, how far a pointer
+// moves before it counts as a drag, how far an arrow key turns it, and how
+// near the poles it can be tipped.
+const GLIDE_MS = 380;
+const OPEN_MS = 220;
+const DRAG_PX = 4;
+const KEY_TURN = 12;
+const MAX_TIP = 80;
 // How much of the globe's width a zoomed-in route spans, and the furthest
 // it zooms in: a view some 700 miles across, so even a hop of a few dozen
 // miles has coasts and country around it to show where it is.
@@ -75,15 +84,20 @@ const ease = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 // flight arrives, then filling in brightly from the departure airport over
 // and over, like the flight's progress. The globe turns (and zooms) to face
 // each new route. Canvas 2D; holds still, without the turning or the
-// filling, under prefers-reduced-motion.
+// filling, under prefers-reduced-motion. Visitors can turn it themselves, by
+// dragging it or with the arrow keys; onTurning says when they start and
+// stop, so the tour can wait for them.
 export function MiniGlobe({
   route,
   color,
   viewRef,
+  onTurning,
 }: {
   route: MiniGlobeRoute;
   color: string;
   viewRef: React.RefObject<MiniGlobeView>;
+  /** Keep it the same function between renders. */
+  onTurning?: (turning: boolean) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -171,6 +185,35 @@ export function MiniGlobe({
       }
     }
 
+    // Where the visitor has turned it to, once they have; it then stays
+    // theirs until the next flight's globe.
+    let hand: { lat: number; lon: number; zoom: number } | null = null;
+    let drag: { id: number; x: number; y: number; at: number } | null = null;
+    let dragging = false;
+    // Degrees per millisecond, for the glide after letting go.
+    let speed = { lat: 0, lon: 0 };
+    let lastFrame = start;
+
+    const turnBy = (lat: number, lon: number) => {
+      hand ??= { ...(viewRef.current ?? { ...toLatLon(target), zoom: 1 }) };
+      hand.lat = Math.max(-MAX_TIP, Math.min(MAX_TIP, hand.lat + lat));
+      hand.lon = ((((hand.lon + lon + 180) % 360) + 360) % 360) - 180;
+      if (still) hand.zoom = 1;
+    };
+    const glide = (now: number) => {
+      const dt = Math.min(64, now - lastFrame);
+      lastFrame = now;
+      if (!hand) return;
+      // A close-up opens out, so there's a whole world to turn.
+      hand.zoom = Math.exp(Math.log(hand.zoom) * Math.exp(-dt / OPEN_MS));
+      if (hand.zoom < 1.002) hand.zoom = 1;
+      if (dragging) return;
+      turnBy(speed.lat * dt, speed.lon * dt);
+      const slow = Math.exp(-dt / GLIDE_MS);
+      speed = { lat: speed.lat * slow, lon: speed.lon * slow };
+      if (Math.hypot(speed.lat, speed.lon) < 0.002) speed = { lat: 0, lon: 0 };
+    };
+
     const draw = (now: number) => {
       const size = canvas.clientWidth;
       // Not laid out yet (or hidden): nothing to draw.
@@ -181,9 +224,16 @@ export function MiniGlobe({
         canvas.height = Math.round(size * dpr);
       }
       const elapsed = still ? Infinity : now - start;
-      const turned = ease(elapsed / turnMs);
-      const centre = toLatLon(slerp(from, target, turned));
-      const zoom = still ? targetZoom : zoomAt(turned);
+      glide(now);
+      const turned = hand ? 1 : ease(elapsed / turnMs);
+      const centre = hand
+        ? { lat: hand.lat, lon: hand.lon }
+        : toLatLon(slerp(from, target, turned));
+      const zoom = hand ? hand.zoom : still ? targetZoom : zoomAt(turned);
+      const moving =
+        turned < 1 ||
+        (hand !== null &&
+          (dragging || hand.zoom > 1 || speed.lat !== 0 || speed.lon !== 0));
       viewRef.current = { ...centre, zoom };
       const lat0 = centre.lat * RAD;
       const lon0 = centre.lon * RAD;
@@ -237,7 +287,7 @@ export function MiniGlobe({
       shape(geoGraticule().step([spacing, spacing])());
       ctx.stroke();
       // The imagery over them, wherever it has arrived. Closer tiles are
-      // only fetched once the globe has finished turning (until then, the
+      // only fetched once the globe has stopped turning (until then, the
       // nearest lower level's stand in), rather than at every zoom level
       // it passes through.
       if (imageryCtx) {
@@ -261,7 +311,7 @@ export function MiniGlobe({
               lon: centre.lon,
               level,
             },
-            turned >= 1 || level <= 3,
+            !moving || level <= 3,
           );
           imageryCtx.putImageData(pixels, 0, 0);
         }
@@ -340,9 +390,96 @@ export function MiniGlobe({
       // Held still, nothing else redraws it.
       if (still) draw(performance.now());
     });
+
+    const onDown = (event: PointerEvent) => {
+      if (drag || event.button !== 0) return;
+      drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        at: event.timeStamp,
+      };
+      // Catches a gliding globe.
+      speed = { lat: 0, lon: 0 };
+    };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== drag?.id) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < DRAG_PX) return;
+        dragging = true;
+        canvas.setPointerCapture(event.pointerId);
+        canvas.dataset.dragging = "";
+        onTurning?.(true);
+      }
+      // So that the surface keeps up with the pointer.
+      const radius =
+        (canvas.clientWidth / 2) * (hand ?? viewRef.current)!.zoom * RAD;
+      const tip = (hand ?? viewRef.current)!.lat * RAD;
+      const lat = dy / radius;
+      const lon = -dx / radius / Math.max(0.4, Math.cos(tip));
+      turnBy(lat, lon);
+      const dt = Math.max(1, event.timeStamp - drag.at);
+      speed = {
+        lat: 0.6 * speed.lat + (0.4 * lat) / dt,
+        lon: 0.6 * speed.lon + (0.4 * lon) / dt,
+      };
+      drag = { ...drag, x: event.clientX, y: event.clientY };
+      drag.at = event.timeStamp;
+      if (still) draw(performance.now());
+    };
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerId !== drag?.id) return;
+      // Held still before letting go (or without animations): no glide.
+      if (still || event.timeStamp - drag.at > 80) speed = { lat: 0, lon: 0 };
+      drag = null;
+      if (!dragging) return;
+      dragging = false;
+      delete canvas.dataset.dragging;
+      onTurning?.(false);
+      if (still) draw(performance.now());
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const turn = {
+        ArrowLeft: [0, -KEY_TURN],
+        ArrowRight: [0, KEY_TURN],
+        ArrowUp: [KEY_TURN, 0],
+        ArrowDown: [-KEY_TURN, 0],
+      }[event.key];
+      if (!turn) return;
+      // Rather than scrolling the page.
+      event.preventDefault();
+      onTurning?.(true);
+      onTurning?.(false);
+      if (still) {
+        turnBy(turn[0], turn[1]);
+        draw(performance.now());
+      } else {
+        // A push that glides about that far.
+        turnBy(0, 0);
+        speed = { lat: turn[0] / GLIDE_MS, lon: turn[1] / GLIDE_MS };
+      }
+    };
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", onUp);
+    canvas.addEventListener("keydown", onKey);
+    const cleanUp = () => {
+      unsubscribe();
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointercancel", onUp);
+      canvas.removeEventListener("keydown", onKey);
+      if (dragging) onTurning?.(false);
+    };
+
     if (still) {
       draw(performance.now());
-      return unsubscribe;
+      return cleanUp;
     }
     let frame = 0;
     const tick = (now: number) => {
@@ -352,13 +489,22 @@ export function MiniGlobe({
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
-      unsubscribe();
+      cleanUp();
     };
-  }, [route, color, viewRef]);
+  }, [route, color, viewRef, onTurning]);
 
   return (
     <div className="flex flex-col items-center gap-1">
-      <canvas ref={canvasRef} className={styles.miniGlobe} aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className={styles.miniGlobe}
+        tabIndex={0}
+        role="img"
+        aria-label="Globe showing the flight's route. Drag it, or use the arrow keys, to turn it."
+      />
+      <p className={styles.miniGlobeHint} aria-hidden="true">
+        Drag to turn the globe
+      </p>
       <p
         className={styles.miniGlobeCredit}
         title={`Imagery © ${SATELLITE_CREDIT}`}

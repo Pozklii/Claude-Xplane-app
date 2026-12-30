@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -26,14 +27,16 @@ import styles from "./home.module.css";
 // first one.
 const DWELL_MS = 7000;
 const FIRST_DELAY_MS = 1500;
+// How long after a visitor lets go of the globe the tour carries on.
+const HOLD_MS = 3000;
 
 const noopSubscribe = () => () => {};
 
 // The landing page hero's layout and example-flight tour: the heading
 // (with signing in and the app's sections) and the feature blurbs on the
-// left, an open view of the background in the middle, and the tour, a
-// summary card for the current example flight, on its own on the right; on
-// a narrow screen, stacked as heading, open view, tour, blurbs. Every few seconds the tour generates a new example flight (see
+// left, and the tour, a summary card for the current example flight, on its
+// own on the right; on a narrow screen, stacked as heading, tour, blurbs.
+// Every few seconds the tour generates a new example flight (see
 // generateExampleFlight: endless, from real airline routes) and shows it on
 // the card, until the visitor pauses it.
 export function LandingShowcase(props: {
@@ -62,6 +65,17 @@ function Showcase({
 }) {
   const { selectedFlightId, setSelectedFlightId } = useSelection();
   const [paused, setPaused] = useState(false);
+  // Waiting while a visitor turns the globe, so it isn't swapped for the
+  // next flight's under their hand.
+  const [held, setHeld] = useState(false);
+  const holdTimer = useRef(0);
+  const holdTour = useCallback((turning: boolean) => {
+    window.clearTimeout(holdTimer.current);
+    if (turning) setHeld(true);
+    else {
+      holdTimer.current = window.setTimeout(() => setHeld(false), HOLD_MS);
+    }
+  }, []);
   // Seeded by the server (so the first render matches it), then extended
   // one generated flight at a time from timer callbacks, never during
   // render.
@@ -100,7 +114,7 @@ function Showcase({
   const delay = started ? DWELL_MS : FIRST_DELAY_MS;
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || held) return;
     const timer = window.setTimeout(() => {
       const next = generateExampleFlight({
         id: `example-${generatedCount}`,
@@ -116,6 +130,7 @@ function Showcase({
     return () => window.clearTimeout(timer);
   }, [
     paused,
+    held,
     delay,
     flights,
     generatedCount,
@@ -130,7 +145,6 @@ function Showcase({
           component sitting beside siblings here otherwise trips React's
           missing-"key" warning. */}
       <div className={styles.heroHeader}>{header}</div>
-      <div className={styles.openView} aria-hidden="true" />
 
       <div className={`${styles.heroTour} flex flex-col gap-3`}>
         <div className="flex items-center justify-between gap-3">
@@ -147,7 +161,7 @@ function Showcase({
           </button>
         </div>
         <div className={styles.showcaseTrack} aria-hidden="true">
-          {!paused && (
+          {!paused && !held && (
             // Restarted (by key) for every step, and sized to that
             // step's own delay, so it shows when the next flight lands.
             <div
@@ -172,6 +186,7 @@ function Showcase({
                   route={selectedArc}
                   color={DEFAULT_ARC_COLOR}
                   viewRef={globeView}
+                  onTurning={holdTour}
                 />
               )
             }
