@@ -409,7 +409,6 @@
   color: var(--accent-bright);
   background: rgba(40, 30, 50, 0.35);
   border: 1px solid rgba(240, 200, 140, 0.45);
-  backdrop-filter: blur(4px);
   transition:
     background-color 150ms,
     border-color 150ms;
@@ -438,9 +437,8 @@ a.appLink:focus-visible {
 .showcaseCardSlot article {
   gap: 14px;
   padding: 18px;
-  background: rgba(40, 30, 50, 0.4);
+  background: rgba(40, 30, 50, 0.5);
   border-color: rgba(240, 190, 120, 0.35);
-  backdrop-filter: blur(4px);
 }
 .showcaseCardSlot article::after {
   background-image: linear-gradient(

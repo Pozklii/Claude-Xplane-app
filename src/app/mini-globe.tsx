@@ -165,7 +165,12 @@ export function MiniGlobe({
     const imageryCtx = imagery.getContext("2d");
     let pixels: ImageData | null = null;
     let tileVersion = 0;
-    let imageryKey = "";
+    // The finished globe without its route: kept, and only drawn again when
+    // the view moves or a tile arrives, as drawing the map is slow and the
+    // route's animation runs all the time.
+    const base = document.createElement("canvas");
+    const baseCtx = base.getContext("2d");
+    let baseKey = "";
     prefetchWorld();
     {
       // The tiles the route's view will need, while the globe turns to it.
@@ -262,39 +267,44 @@ export function MiniGlobe({
       ctx.beginPath();
       ctx.arc(c, c, windowR, 0, Math.PI * 2);
       ctx.clip();
-      // The sphere's seas, then the land on them, clipped at the horizon.
-      const projection = geoOrthographic()
-        .rotate([-centre.lon, -centre.lat])
-        .scale(r)
-        .translate([c, c])
-        .clipAngle(90);
-      const shape = geoPath(projection, ctx);
-      ctx.fillStyle = WATER;
-      ctx.beginPath();
-      shape({ type: "Sphere" });
-      ctx.fill();
-      land ??= landShapes();
-      ctx.fillStyle = LAND;
-      ctx.beginPath();
-      shape(land);
-      ctx.fill();
-      ctx.strokeStyle = COAST;
-      ctx.lineWidth = 0.7 * dpr;
-      ctx.stroke();
-      const spacing = zoom > 5 ? 2 : zoom > 2 ? 5 : 15;
-      ctx.strokeStyle = GRID;
-      ctx.beginPath();
-      shape(geoGraticule().step([spacing, spacing])());
-      ctx.stroke();
-      // The imagery over them, wherever it has arrived. Closer tiles are
-      // only fetched once the globe has stopped turning (until then, the
-      // nearest lower level's stand in), rather than at every zoom level
-      // it passes through.
-      if (imageryCtx) {
-        const level = imageryLevel(r);
-        const key = `${w}|${centre.lat}|${centre.lon}|${zoom}|${tileVersion}`;
-        if (key !== imageryKey) {
-          imageryKey = key;
+      const key = `${w}|${centre.lat}|${centre.lon}|${zoom}|${tileVersion}|${moving}`;
+      if (baseCtx && key !== baseKey) {
+        baseKey = key;
+        if (base.width !== w) {
+          base.width = w;
+          base.height = w;
+        }
+        baseCtx.clearRect(0, 0, w, w);
+        // The sphere's seas, then the land on them, clipped at the horizon.
+        const projection = geoOrthographic()
+          .rotate([-centre.lon, -centre.lat])
+          .scale(r)
+          .translate([c, c])
+          .clipAngle(90);
+        const shape = geoPath(projection, baseCtx);
+        baseCtx.fillStyle = WATER;
+        baseCtx.beginPath();
+        shape({ type: "Sphere" });
+        baseCtx.fill();
+        land ??= landShapes();
+        baseCtx.fillStyle = LAND;
+        baseCtx.beginPath();
+        shape(land);
+        baseCtx.fill();
+        baseCtx.strokeStyle = COAST;
+        baseCtx.lineWidth = 0.7 * dpr;
+        baseCtx.stroke();
+        const spacing = zoom > 5 ? 2 : zoom > 2 ? 5 : 15;
+        baseCtx.strokeStyle = GRID;
+        baseCtx.beginPath();
+        shape(geoGraticule().step([spacing, spacing])());
+        baseCtx.stroke();
+        // The imagery over them, wherever it has arrived. Closer tiles are
+        // only fetched once the globe has stopped turning (until then, the
+        // nearest lower level's stand in), rather than at every zoom level
+        // it passes through.
+        if (imageryCtx) {
+          const level = imageryLevel(r);
           if (imagery.width !== w) {
             imagery.width = w;
             imagery.height = w;
@@ -314,9 +324,10 @@ export function MiniGlobe({
             !moving || level <= 3,
           );
           imageryCtx.putImageData(pixels, 0, 0);
+          baseCtx.drawImage(imagery, 0, 0);
         }
-        ctx.drawImage(imagery, 0, 0);
       }
+      ctx.drawImage(base, 0, 0);
 
       // The route, drawn in from the departure airport, the far side hidden.
       const drawn = ease((elapsed - turnMs * 0.5) / DRAW_MS);

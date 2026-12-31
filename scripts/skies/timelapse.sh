@@ -10,14 +10,15 @@
 set -e
 out=public/sky/video
 loop=$(mktemp -d)/loop.mp4
-# Half speed, with the frames between worked out; then its last 2.5 seconds
+# Half speed, with the frames between worked out, at 30 a second (24 judders
+# on a 60 Hz screen); then its last 2.5 seconds
 # dissolve into its first, so that it loops without a jump.
 ffmpeg -v error -y -i "$1" -an -c:v libx264 -crf 12 -filter_complex "
   scale=1600:900:flags=lanczos,hqdn3d=2:1.5:4:4,setpts=2*PTS,
-  minterpolate=fps=24:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,
-  trim=end_frame=432,split[a][b];
-  [a]trim=start_frame=60,setpts=PTS-STARTPTS[main];
-  [b]trim=end_frame=60,setpts=PTS-STARTPTS[head];
+  minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,
+  trim=end_frame=540,split[a][b];
+  [a]trim=start_frame=75,setpts=PTS-STARTPTS[main];
+  [b]trim=end_frame=75,setpts=PTS-STARTPTS[head];
   [main][head]xfade=transition=fade:duration=2.5:offset=13" "$loop"
 # A wide cut, and a tall one for phones.
 for cut in "clouds null 28 40" "clouds-tall crop=560:900:520:0 29 41"; do
