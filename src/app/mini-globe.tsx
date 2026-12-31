@@ -44,6 +44,14 @@ const MAX_TIP = 80;
 const ROUTE_SPAN = 0.55;
 const MAX_ZOOM = 10;
 
+// While the globe moves, its imagery is drawn at most this many pixels
+// across and scaled up, as drawing it in full takes too long to keep up
+// with the screen; once still, it fades to full detail. Tiles arriving
+// then are drawn in together this often, not one by one.
+const MOVING_SIZE = 240;
+const SHARPEN_MS = 250;
+const TILES_MS = 200;
+
 // Under the satellite imagery, until its tiles arrive (or if they can't):
 // a plain map in natural colours, with lines of latitude and longitude so
 // that it reads as a globe even with no coast in view.
@@ -171,6 +179,13 @@ export function MiniGlobe({
     const base = document.createElement("canvas");
     const baseCtx = base.getContext("2d");
     let baseKey = "";
+    let drawnTiles = 0;
+    let tilesAt = 0;
+    // The last view drawn while moving, fading out over the sharp one.
+    const soft = document.createElement("canvas");
+    const softCtx = soft.getContext("2d");
+    let wasMoving = false;
+    let sharpAt = -Infinity;
     prefetchWorld();
     {
       // The tiles the route's view will need, while the globe turns to it.
@@ -267,67 +282,87 @@ export function MiniGlobe({
       ctx.beginPath();
       ctx.arc(c, c, windowR, 0, Math.PI * 2);
       ctx.clip();
-      const key = `${w}|${centre.lat}|${centre.lon}|${zoom}|${tileVersion}|${moving}`;
-      if (baseCtx && key !== baseKey) {
+      if (moving || still || now - tilesAt > TILES_MS) {
+        if (drawnTiles !== tileVersion) tilesAt = now;
+        drawnTiles = tileVersion;
+      }
+      const key = `${w}|${centre.lat}|${centre.lon}|${zoom}|${drawnTiles}|${moving}`;
+      if (baseCtx && imageryCtx && key !== baseKey) {
         baseKey = key;
         if (base.width !== w) {
           base.width = w;
           base.height = w;
         }
-        baseCtx.clearRect(0, 0, w, w);
-        // The sphere's seas, then the land on them, clipped at the horizon.
-        const projection = geoOrthographic()
-          .rotate([-centre.lon, -centre.lat])
-          .scale(r)
-          .translate([c, c])
-          .clipAngle(90);
-        const shape = geoPath(projection, baseCtx);
-        baseCtx.fillStyle = WATER;
-        baseCtx.beginPath();
-        shape({ type: "Sphere" });
-        baseCtx.fill();
-        land ??= landShapes();
-        baseCtx.fillStyle = LAND;
-        baseCtx.beginPath();
-        shape(land);
-        baseCtx.fill();
-        baseCtx.strokeStyle = COAST;
-        baseCtx.lineWidth = 0.7 * dpr;
-        baseCtx.stroke();
-        const spacing = zoom > 5 ? 2 : zoom > 2 ? 5 : 15;
-        baseCtx.strokeStyle = GRID;
-        baseCtx.beginPath();
-        shape(geoGraticule().step([spacing, spacing])());
-        baseCtx.stroke();
-        // The imagery over them, wherever it has arrived. Closer tiles are
+        if (wasMoving && !moving && softCtx) {
+          soft.width = w;
+          soft.height = w;
+          softCtx.drawImage(base, 0, 0);
+          sharpAt = now;
+        }
+        wasMoving = moving;
+        // The satellite imagery, wherever it has arrived. Closer tiles are
         // only fetched once the globe has stopped turning (until then, the
         // nearest lower level's stand in), rather than at every zoom level
         // it passes through.
-        if (imageryCtx) {
-          const level = imageryLevel(r);
-          if (imagery.width !== w) {
-            imagery.width = w;
-            imagery.height = w;
-            pixels = null;
-          }
-          pixels ??= imageryCtx.createImageData(w, w);
-          renderImagery(
-            pixels,
-            {
-              size: w,
-              radius: r,
-              windowRadius: windowR,
-              lat: centre.lat,
-              lon: centre.lon,
-              level,
-            },
-            !moving || level <= 3,
-          );
-          imageryCtx.putImageData(pixels, 0, 0);
-          baseCtx.drawImage(imagery, 0, 0);
+        const size = moving ? Math.min(w, MOVING_SIZE) : w;
+        const scale = size / w;
+        const level = imageryLevel(r * scale);
+        if (imagery.width !== size || !pixels) {
+          imagery.width = size;
+          imagery.height = size;
+          pixels = imageryCtx.createImageData(size, size);
         }
+        const covered = renderImagery(
+          pixels,
+          {
+            size,
+            radius: r * scale,
+            windowRadius: windowR * scale,
+            lat: centre.lat,
+            lon: centre.lon,
+            level,
+          },
+          !moving || level <= 3,
+        );
+        imageryCtx.putImageData(pixels, 0, 0);
+
+        // Under it, the sphere's seas; then, unless the imagery hides it
+        // all, the land on them, clipped at the horizon.
+        baseCtx.clearRect(0, 0, w, w);
+        baseCtx.fillStyle = WATER;
+        baseCtx.beginPath();
+        baseCtx.arc(c, c, r, 0, Math.PI * 2);
+        baseCtx.fill();
+        if (!covered) {
+          const projection = geoOrthographic()
+            .rotate([-centre.lon, -centre.lat])
+            .scale(r)
+            .translate([c, c])
+            .clipAngle(90);
+          const shape = geoPath(projection, baseCtx);
+          land ??= landShapes();
+          baseCtx.fillStyle = LAND;
+          baseCtx.beginPath();
+          shape(land);
+          baseCtx.fill();
+          baseCtx.strokeStyle = COAST;
+          baseCtx.lineWidth = 0.7 * dpr;
+          baseCtx.stroke();
+          const spacing = zoom > 5 ? 2 : zoom > 2 ? 5 : 15;
+          baseCtx.strokeStyle = GRID;
+          baseCtx.beginPath();
+          shape(geoGraticule().step([spacing, spacing])());
+          baseCtx.stroke();
+        }
+        baseCtx.drawImage(imagery, 0, 0, w, w);
       }
       ctx.drawImage(base, 0, 0);
+      const softness = moving ? 0 : 1 - (now - sharpAt) / SHARPEN_MS;
+      if (softness > 0) {
+        ctx.globalAlpha = Math.min(1, softness);
+        ctx.drawImage(soft, 0, 0);
+        ctx.globalAlpha = 1;
+      }
 
       // The route, drawn in from the departure airport, the far side hidden.
       const drawn = ease((elapsed - turnMs * 0.5) / DRAW_MS);

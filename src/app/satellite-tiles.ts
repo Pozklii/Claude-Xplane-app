@@ -13,7 +13,9 @@ export const SATELLITE_CREDIT =
 const tileUrl = (z: number, x: number, y: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 
-type Entry = Uint8ClampedArray | "loading" | "failed";
+// A tile's pixels, one number each.
+type Pixels = Uint32Array;
+type Entry = Pixels | "loading" | "failed";
 const tiles = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
@@ -49,7 +51,10 @@ function request(z: number, x: number, y: number, key: string, attempt = 1) {
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) throw new Error("no 2d context");
       ctx.drawImage(image, 0, 0, TILE, TILE);
-      tiles.set(key, ctx.getImageData(0, 0, TILE, TILE).data);
+      tiles.set(
+        key,
+        new Uint32Array(ctx.getImageData(0, 0, TILE, TILE).data.buffer),
+      );
     } catch {
       failed();
       return;
@@ -64,7 +69,7 @@ function request(z: number, x: number, y: number, key: string, attempt = 1) {
 function tile(z: number, x: number, y: number, load: boolean) {
   const key = `${z}/${x}/${y}`;
   const entry = tiles.get(key);
-  if (entry instanceof Uint8ClampedArray) return entry;
+  if (entry instanceof Uint32Array) return entry;
   if (entry === undefined && load) request(z, x, y, key);
   return null;
 }
@@ -114,28 +119,29 @@ function eachPoint(
   const sin0 = Math.sin(lat * RAD);
   const cos0 = Math.cos(lat * RAD);
   const world = 2 ** level;
-  const maxY = Math.log(Math.tan(Math.PI / 4 + (MAX_LAT * RAD) / 2));
+  const maxSin = Math.sin(MAX_LAT * RAD);
+  const lon0 = lon * RAD;
   const w2 = windowRadius * windowRadius;
   for (let py = 0; py < size; py += step) {
     const dy = c - (py + 0.5);
+    const y = dy / radius;
+    const ySin = y * sin0;
+    const yCos = y * cos0;
     for (let px = 0; px < size; px += step) {
       const dx = px + 0.5 - c;
       if (dx * dx + dy * dy > w2) continue;
       const x = dx / radius;
-      const y = dy / radius;
       const rho2 = x * x + y * y;
       if (rho2 >= 1) continue;
       // Inverse orthographic projection.
       const z = Math.sqrt(1 - rho2);
-      const phi = Math.asin(Math.max(-1, Math.min(1, z * sin0 + y * cos0)));
-      const lambda = lon * RAD + Math.atan2(x, z * cos0 - y * sin0);
-      // Web Mercator, in tiles at this level.
-      const merc = Math.max(
-        -maxY,
-        Math.min(maxY, Math.log(Math.tan(Math.PI / 4 + phi / 2))),
-      );
-      let u = (lambda / (2 * Math.PI) + 0.5) % 1;
-      if (u < 0) u += 1;
+      const sinLat = Math.max(-maxSin, Math.min(maxSin, z * sin0 + yCos));
+      const lambda = lon0 + Math.atan2(x, z * cos0 - ySin);
+      // Web Mercator, in tiles at this level (straight from the latitude's
+      // sine, which is quicker than by way of the latitude).
+      const merc = 0.5 * Math.log((1 + sinLat) / (1 - sinLat));
+      let u = lambda / (2 * Math.PI) + 0.5;
+      u -= Math.floor(u);
       const v = (1 - merc / Math.PI) / 2;
       visit(py * size + px, u * world, Math.min(world - 1e-9, v * world));
     }
@@ -154,19 +160,21 @@ export function prefetchView(view: ImageryView) {
 /** Draws the imagery for a view into `out` (the canvas's size): opaque
  * where a tile (or, until it arrives, a lower level's) covers the pixel,
  * clear elsewhere, so whatever is drawn underneath shows through. Fetches
- * missing tiles at the view's level when `load` is set. */
+ * missing tiles at the view's level when `load` is set. Returns whether
+ * tiles covered all of it. */
 export function renderImagery(
   out: ImageData,
   view: ImageryView,
   load: boolean,
 ) {
-  const data = out.data;
+  const data = new Uint32Array(out.data.buffer);
+  let covered = true;
   data.fill(0);
   // The last tile looked up, since neighbouring pixels nearly always share
   // one.
   let lastX = -1;
   let lastY = -1;
-  let lastTile: Uint8ClampedArray | null = null;
+  let lastTile: Pixels | null = null;
   let lastScale = 1;
   eachPoint(view, 1, (index, wx, wy) => {
     const tx = Math.floor(wx);
@@ -187,20 +195,15 @@ export function renderImagery(
         );
       }
     }
-    if (!lastTile) return;
-    const sx = Math.min(
-      TILE - 1,
-      Math.floor(((((wx / lastScale) % 1) + 1) % 1) * TILE),
-    );
-    const sy = Math.min(
-      TILE - 1,
-      Math.floor(((((wy / lastScale) % 1) + 1) % 1) * TILE),
-    );
-    const from = (sy * TILE + sx) * 4;
-    const to = index * 4;
-    data[to] = lastTile[from];
-    data[to + 1] = lastTile[from + 1];
-    data[to + 2] = lastTile[from + 2];
-    data[to + 3] = 255;
+    if (!lastTile) {
+      covered = false;
+      return;
+    }
+    const fx = wx / lastScale;
+    const fy = wy / lastScale;
+    const sx = Math.min(TILE - 1, Math.floor((fx - Math.floor(fx)) * TILE));
+    const sy = Math.min(TILE - 1, Math.floor((fy - Math.floor(fy)) * TILE));
+    data[index] = lastTile[sy * TILE + sx];
   });
+  return covered;
 }
