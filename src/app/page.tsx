@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AppButtons } from "./app-links";
+import { CloudSky } from "./cloud-sky";
 import { buildExampleShowcase } from "./example-flights";
 import { FlameMotes } from "./flame-motes";
 import { FLAME_LIBRARY } from "./flame-library";
@@ -27,11 +28,10 @@ const features = [
   },
 ];
 
-// The page's background is a real photograph of layered clouds over
-// Johannesburg (by Greg Zaal for Poly Haven, CC0; cut to shape by
-// scripts/skies/photo.py).
-// Earlier backgrounds can still be seen: ?bg=kloofendal for another
-// photographed sky, ?bg=<number> for a fractal flame
+// The page's background is a real timelapse of clouds (cloud-sky.tsx).
+// Earlier backgrounds can still be seen: ?bg=johannesburg and
+// ?bg=kloofendal for photographed skies (from Poly Haven, CC0; cut to shape
+// by scripts/skies/photo.py), ?bg=<number> for a fractal flame
 // (flame-library.ts), ?bg=golden for the golden-hour sky, and ?bg=<a name
 // in sky-scenes.ts> for a simulated mountain sky with live air traffic.
 export default async function Home(props: PageProps<"/">) {
@@ -42,7 +42,8 @@ export default async function Home(props: PageProps<"/">) {
       : null;
   const still = FLAME_LIBRARY.find(({ id }) => String(id) === bg) ?? null;
   const golden = bg === "golden";
-  const photo = !scene && !still && !golden;
+  const photo = bg === "johannesburg" || bg === "kloofendal";
+  const clouds = !scene && !still && !golden && !photo;
   const { airports, initial } = buildExampleShowcase();
   const supabase = await createClient();
   const {
@@ -51,18 +52,20 @@ export default async function Home(props: PageProps<"/">) {
 
   return (
     <div
-      className={`${styles.page} ${styles.landing} ${scene || photo ? styles.onScene : ""} flex flex-1 flex-col font-sans`}
+      className={`${styles.page} ${styles.landing} ${scene || photo || clouds ? styles.onScene : ""} flex flex-1 flex-col font-sans`}
       style={
         scene
           ? { background: "#10131f" }
           : still
             ? { background: `rgb(${still.ground})` }
-            : photo
+            : photo || clouds
               ? { background: "#1d3563" }
               : undefined
       }
     >
-      {photo ? (
+      {clouds ? (
+        <CloudSky />
+      ) : photo ? (
         // Kept to one screenful that stays put as the page scrolls.
         <div className={styles.sceneSky} aria-hidden="true">
           <div className={`${styles.sceneView} ${styles.photoView}`}>
