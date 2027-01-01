@@ -83,17 +83,18 @@ def grade(image, photo, white, curve, gain):
     return np.clip(out, 0, 1) ** (1 / 2.2)
 
 
-name, source = sys.argv[1:]
-photo = PHOTOS[name]
-pano = np.asarray(Image.open(source).convert("RGB"))
-wide = view(pano, 2880, 1696, photo["wide"], 0.95, photo["base"])
-tall = view(pano, 1080, 2160, photo["tall"], 0.33, photo["base"])
-exposure = tone(wide, photo)
-rng = np.random.default_rng(1)
-for file, image in ((name, wide), (f"{name}-tall", tall)):
-    out = grade(image, photo, *exposure)
-    # A touch of noise, so the smooth sky doesn't band.
-    out = (out * 255 + rng.random(out.shape)).clip(0, 255).astype("u1")
-    Image.fromarray(out).save(
-        f"public/sky/photo/{file}.webp", quality=82, method=6
-    )
+if __name__ == "__main__":
+    name, source = sys.argv[1:]
+    photo = PHOTOS[name]
+    pano = np.asarray(Image.open(source).convert("RGB"))
+    wide = view(pano, 2880, 1696, photo["wide"], 0.95, photo["base"])
+    tall = view(pano, 1080, 2160, photo["tall"], 0.33, photo["base"])
+    exposure = tone(wide, photo)
+    rng = np.random.default_rng(1)
+    for file, image in ((name, wide), (f"{name}-tall", tall)):
+        out = grade(image, photo, *exposure)
+        # A touch of noise, so the smooth sky doesn't band.
+        out = (out * 255 + rng.random(out.shape)).clip(0, 255).astype("u1")
+        Image.fromarray(out).save(
+            f"public/sky/photo/{file}.webp", quality=82, method=6
+        )

@@ -54,7 +54,7 @@ export function NewFlightForm({ startOpen }: { startOpen: boolean }) {
           aria-controls={formId}
           className={`rounded-full px-5 py-2.5 text-sm font-semibold ${
             open
-              ? "border border-black/[.12] text-zinc-700 hover:bg-black/[.04] dark:border-white/[.2] dark:text-zinc-300 dark:hover:bg-white/[.08]"
+              ? "border border-black/[.12] text-zinc-700 hover:bg-black/[.04] dark:border-white/[.3] dark:bg-[#0a1226]/80 dark:text-zinc-200 dark:hover:bg-[#1a2747]"
               : "border border-transparent bg-gold text-ink hover:bg-gold-bright"
           }`}
         >
@@ -75,7 +75,7 @@ export function NewFlightForm({ startOpen }: { startOpen: boolean }) {
         ref={formRef}
         action={action}
         onSubmit={submitForm(action)}
-        className="m-rise flex flex-col gap-3 rounded-2xl [&[hidden]]:hidden border border-black/[.08] p-4 dark:border-white/[.145]"
+        className="m-rise sky-card flex flex-col gap-3 rounded-2xl [&[hidden]]:hidden border border-black/[.08] p-4 dark:border-white/[.145]"
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <input

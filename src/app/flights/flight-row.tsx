@@ -24,9 +24,9 @@ export function FlightRow({
       <div
         data-flight-row
         onClick={() => setSelectedFlightId(selected ? null : id)}
-        className={`flex cursor-pointer flex-col gap-3 rounded-2xl border p-4 transition-[background-color,border-color,box-shadow,translate] duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5 motion-reduce:hover:translate-y-0 dark:hover:shadow-black/40 ${added ? "m-new" : ""} ${
+        className={`sky-card flex cursor-pointer flex-col gap-3 rounded-2xl border p-4 transition-[background-color,border-color,box-shadow,translate] duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5 motion-reduce:hover:translate-y-0 dark:hover:shadow-black/40 ${added ? "m-new" : ""} ${
           selected
-            ? "border-amber-500 bg-amber-50 dark:border-gold/60 dark:bg-gold/10"
+            ? "border-gold bg-[#3a3442]/90!"
             : "border-black/[.08] hover:border-black/20 dark:border-white/[.145] dark:hover:border-white/30"
         }`}
       >

@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/supabase/user";
 import { flightStats } from "@/lib/flight-stats";
 import { FlightsHeader } from "../flights/flights-header";
 import { flightTotals, loadFlights } from "../flights/flights-data";
+import { SkyPage } from "../app-sky";
 import styles from "../home.module.css";
 import { ShareSettings } from "./share-settings";
 import { StatsView } from "./stats-view";
@@ -38,9 +39,9 @@ export default async function StatsPage() {
   const totals = flightTotals(flights);
 
   return (
-    <>
+    <SkyPage>
       <section className={`${styles.page} ${styles.skyBand}`}>
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-12">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 pt-12 pb-8">
           <FlightsHeader
             title="Flight Stats"
             count={totals.count}
@@ -51,7 +52,7 @@ export default async function StatsPage() {
         </div>
       </section>
 
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-10 px-6 py-12">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-10 px-6 pb-12">
         {error && (
           <p className="text-sm text-red-600 dark:text-red-400">
             Could not load flights: {error.message}
@@ -63,6 +64,6 @@ export default async function StatsPage() {
           available={sharingAvailable}
         />
       </div>
-    </>
+    </SkyPage>
   );
 }

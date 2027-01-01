@@ -16,23 +16,12 @@
   color: var(--on-bg);
 }
 
-/* The top of the log, plan and stats pages: the landing page's kind of sky
-   (a photographed one, from Poly Haven, CC0), its clear blue under the
-   title, settling into the page at the bottom. */
+/* The top of the log, plan and stats pages, straight on their sky
+   (app-sky.tsx). */
 .skyBand {
   --on-bg-strong: #ffffff;
-  --on-bg-soft: rgba(238, 243, 252, 0.94);
-  background:
-    linear-gradient(to top, var(--background), transparent 36px),
-    linear-gradient(to right, rgba(24, 54, 116, 0.5) 50%, transparent 78%),
-    url("/sky/photo/kloofendal.webp") left 25% / max(100%, 1300px) auto
-      no-repeat,
-    #2a4f96;
-}
-.skyBand h1,
-.skyBand p,
-.skyBand a {
-  text-shadow: 0 1px 10px rgba(10, 24, 60, 0.45);
+  --on-bg-soft: #eef3fc;
+  background: none;
 }
 .skyBand article {
   background: rgba(10, 18, 38, 0.86);

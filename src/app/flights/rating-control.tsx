@@ -50,7 +50,7 @@ export function RatingControl({
                 className={`h-3.5 w-3 rounded-sm transition-colors ${
                   filled
                     ? "bg-amber-400 hover:bg-amber-500"
-                    : "bg-zinc-200 hover:bg-amber-200 dark:bg-zinc-800 dark:hover:bg-amber-900"
+                    : "bg-zinc-200 hover:bg-amber-200 dark:bg-zinc-600 dark:hover:bg-amber-700"
                 }`}
               />
             );

@@ -11,6 +11,7 @@ import { summarizeFlying } from "../flights/flying-summary";
 import { suggestNextFlights } from "../flights/next-flights";
 import { PlannerProvider, type RoutePlan } from "../flights/planner-context";
 import { getChallenges, getSuggestionRoutes } from "../flights/planner-data";
+import { SkyPage } from "../app-sky";
 import styles from "../home.module.css";
 
 export const metadata: Metadata = { title: "Flight Plan · Flight World" };
@@ -111,36 +112,38 @@ export default async function PlanPage(props: PageProps<"/plan">) {
       initialAirport={initialAirport}
       initialPlan={initialPlan}
     >
-      <section className={`${styles.page} ${styles.skyBand}`}>
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-6 py-12">
-          <h1 className={`${styles.introHeading} text-3xl font-semibold`}>
-            Flight Plan
-          </h1>
-          <p className={`${styles.featureText} text-sm`}>
-            Look up an airport and its live weather, find a real-world route to
-            fly next, or take on a challenging one.
-          </p>
-        </div>
-      </section>
+      <SkyPage>
+        <section className={`${styles.page} ${styles.skyBand}`}>
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-6 pt-12 pb-8">
+            <h1 className={`${styles.introHeading} text-3xl font-semibold`}>
+              Flight Plan
+            </h1>
+            <p className={`${styles.featureText} text-sm`}>
+              Look up an airport and its live weather, find a real-world route
+              to fly next, or take on a challenging one.
+            </p>
+          </div>
+        </section>
 
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-12">
-        <FlightPlanner
-          quickCodes={flying.topAirports}
-          routes={getSuggestionRoutes()}
-          challenges={getChallenges()}
-          defaultAircraft={aircraft}
-          favouriteAirline={favourite}
-          nextFlights={suggestNextFlights({
-            lastArrival: flights?.[0]?.arrival ?? null,
-            knownAirports: flying.topAirports,
-            flownPairs: flying.flownPairs,
-            aircraft,
-            favouriteAirline: favourite,
-          })}
-          flownRouteKeys={flying.flownPairs}
-          savedConfirmedFlight={savedConfirmedFlight}
-        />
-      </div>
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 pb-12">
+          <FlightPlanner
+            quickCodes={flying.topAirports}
+            routes={getSuggestionRoutes()}
+            challenges={getChallenges()}
+            defaultAircraft={aircraft}
+            favouriteAirline={favourite}
+            nextFlights={suggestNextFlights({
+              lastArrival: flights?.[0]?.arrival ?? null,
+              knownAirports: flying.topAirports,
+              flownPairs: flying.flownPairs,
+              aircraft,
+              favouriteAirline: favourite,
+            })}
+            flownRouteKeys={flying.flownPairs}
+            savedConfirmedFlight={savedConfirmedFlight}
+          />
+        </div>
+      </SkyPage>
     </PlannerProvider>
   );
 }

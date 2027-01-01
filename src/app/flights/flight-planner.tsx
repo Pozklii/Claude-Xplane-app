@@ -58,7 +58,7 @@ export function FlightPlanner({
   return (
     <section
       id={PLANNER_ID}
-      className="flex scroll-mt-6 flex-col gap-4 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
+      className="flex scroll-mt-6 flex-col gap-4 sky-card rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
     >
       <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
         Plan your next flight

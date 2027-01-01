@@ -1,7 +1,8 @@
+import { SkyPage } from "./app-sky";
 import styles from "./home.module.css";
 
 /** Stands in for a page while its flights load, in the page's own shape:
- * the dark band with the title, then cards. */
+ * the title on the sky, then cards. */
 export function PageSkeleton({
   title,
   centered = false,
@@ -12,26 +13,30 @@ export function PageSkeleton({
   width?: string;
 }) {
   return (
-    <div
-      role="status"
-      aria-label={`Opening ${title}`}
-      className="flex flex-1 flex-col"
-    >
-      <div className={`${styles.page} ${styles.skyBand}`}>
+    <SkyPage>
+      <div
+        role="status"
+        aria-label={`Opening ${title}`}
+        className="flex flex-1 flex-col"
+      >
+        <div className={`${styles.page} ${styles.skyBand}`}>
+          <div
+            className={`mx-auto flex w-full flex-col gap-3 px-6 pt-12 pb-8 ${centered ? "max-w-5xl items-center" : width}`}
+          >
+            <p className={`${styles.introHeading} text-3xl font-semibold`}>
+              {title}
+            </p>
+            <span className="m-skeleton h-4 w-64 max-w-full" />
+          </div>
+        </div>
         <div
-          className={`mx-auto flex w-full flex-col gap-3 px-6 py-12 ${centered ? "max-w-5xl items-center" : width}`}
+          className={`mx-auto flex w-full flex-col gap-6 px-6 pb-12 ${width}`}
         >
-          <p className={`${styles.introHeading} text-3xl font-semibold`}>
-            {title}
-          </p>
-          <span className="m-skeleton h-4 w-64 max-w-full" />
+          <span className="m-skeleton h-40 w-full" />
+          <span className="m-skeleton h-24 w-full" />
+          <span className="m-skeleton h-24 w-full" />
         </div>
       </div>
-      <div className={`mx-auto flex w-full flex-col gap-6 px-6 py-12 ${width}`}>
-        <span className="m-skeleton h-40 w-full" />
-        <span className="m-skeleton h-24 w-full" />
-        <span className="m-skeleton h-24 w-full" />
-      </div>
-    </div>
+    </SkyPage>
   );
 }

@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* Dark colours for those who prefer them, and always over the sky. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    @slot;
+  }
+  &:where([data-sky-page] *) {
+    @slot;
+  }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #16203a;
@@ -44,6 +54,53 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* The log, plan and stats pages, over the sky that app-sky.tsx picks, which
+   stays still behind them as they scroll. Writing straight on the sky is
+   lighter than on the cards, with a soft shadow. */
+body:has([data-sky-page])::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  /* As tall as a phone's screen gets, so it doesn't jump as the browser's
+     bars come and go. */
+  height: 100lvh;
+  z-index: -1;
+  background: #1c2f55 var(--sky, url("/sky/app/d1.webp")) center / cover;
+}
+@media (max-aspect-ratio: 4/5) {
+  body:has([data-sky-page])::before {
+    background-image: var(--sky-tall, url("/sky/app/d1-tall.webp"));
+  }
+}
+body:has([data-sky-page]) > header {
+  background: var(--background);
+}
+[data-sky-page] {
+  --background: #0a1226;
+  --foreground: #e9eef8;
+  --color-zinc-400: #e3eaf7;
+  --color-zinc-500: #e3eaf7;
+  --color-red-400: #ffd9d6;
+  --color-emerald-400: #c9f7e1;
+  color: var(--foreground);
+  color-scheme: dark;
+  text-shadow: 0 1px 8px rgb(8 16 40 / 0.6);
+}
+[data-sky-page] a[class*="rounded-full"] {
+  text-shadow: none;
+}
+.sky-card {
+  --color-zinc-400: #a9b5cf;
+  --color-zinc-500: #9ca8c4;
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-emerald-400: oklch(76.5% 0.177 163.223);
+  background-color: rgb(10 18 38 / 0.8);
+  text-shadow: none;
+}
+[data-sky-page] .m-skeleton {
+  background-color: rgb(10 18 38 / 0.5);
 }
 
 /* Everything a little larger on a big monitor (sizes here are in rem). */

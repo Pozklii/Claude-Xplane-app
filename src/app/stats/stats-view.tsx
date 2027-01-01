@@ -10,7 +10,7 @@ const hoursText = (h: number) =>
   `${h.toLocaleString("en-US", { maximumFractionDigits: 1 })} h`;
 
 const card =
-  "flex flex-col gap-4 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]";
+  "flex flex-col gap-4 sky-card rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]";
 const heading = "text-lg font-semibold text-black dark:text-zinc-50";
 const muted = "text-zinc-500 dark:text-zinc-400";
 
@@ -62,7 +62,7 @@ export function StatsView({
           <div
             key={label}
             style={{ "--i": i } as React.CSSProperties}
-            className="m-rise flex flex-col gap-1 rounded-xl bg-zinc-50 px-4 py-3 dark:bg-zinc-900/60"
+            className="m-rise sky-card flex flex-col gap-1 rounded-xl px-4 py-3"
           >
             <dt
               className={`text-xs font-medium uppercase tracking-wide ${muted}`}

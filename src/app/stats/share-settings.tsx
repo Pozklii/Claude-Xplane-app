@@ -46,7 +46,7 @@ export function ShareSettings({
   return (
     <section
       aria-labelledby="share-heading"
-      className="flex flex-col gap-3 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
+      className="flex flex-col gap-3 sky-card rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
     >
       <div className="flex flex-col gap-1">
         <h2

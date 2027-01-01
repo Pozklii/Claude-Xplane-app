@@ -163,7 +163,7 @@ export function ImportFlights({ logged }: { logged: FlightTrace[] }) {
     return (
       <div
         role="status"
-        className="m-pop flex flex-col gap-4 rounded-2xl border border-emerald-600/25 bg-emerald-50/70 p-6 dark:border-emerald-400/25 dark:bg-emerald-950/30"
+        className="m-pop flex flex-col gap-4 sky-card rounded-2xl border border-emerald-400/40 p-6"
       >
         <p className="text-lg font-semibold text-black dark:text-zinc-50">
           {flightsText(done)} added to your log.
@@ -201,10 +201,10 @@ export function ImportFlights({ logged }: { logged: FlightTrace[] }) {
           setDragging(false);
           if (progress === null) read(event.dataTransfer.files[0]);
         }}
-        className={`m-rise flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center transition-[background-color,border-color,scale] duration-200 ${
+        className={`m-rise sky-card flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center transition-[background-color,border-color,scale] duration-200 ${
           dragging
-            ? "scale-[1.01] border-sky-500 bg-sky-50 dark:bg-sky-950/30"
-            : "border-black/[.14] dark:border-white/[.2]"
+            ? "scale-[1.01] border-sky-500"
+            : "border-black/[.14] dark:border-white/[.35]"
         }`}
       >
         <button
@@ -247,7 +247,7 @@ export function ImportFlights({ logged }: { logged: FlightTrace[] }) {
 
       {!preview && (
         <dl
-          className="m-rise grid gap-4 text-sm sm:grid-cols-2"
+          className="m-rise sky-card grid gap-4 rounded-2xl p-4 text-sm sm:grid-cols-2"
           style={{ "--i": 1 } as React.CSSProperties}
         >
           <div className="flex flex-col gap-1">
@@ -373,7 +373,7 @@ export function ImportFlights({ logged }: { logged: FlightTrace[] }) {
             </div>
           )}
 
-          <div className="overflow-x-auto rounded-2xl border border-black/[.08] dark:border-white/[.145]">
+          <div className="overflow-x-auto sky-card rounded-2xl border border-black/[.08] dark:border-white/[.145]">
             <table className="w-full text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-zinc-500">
                 <tr>
