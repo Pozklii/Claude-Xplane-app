@@ -12,6 +12,7 @@ import {
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useSelection } from "./selection-context";
+import { flightsArea, greatCircle, sphericalCentre } from "./flights-view";
 import { DEFAULT_ARC_COLOR } from "./route-color";
 
 export type GlobePoint = {
@@ -66,11 +67,11 @@ const noopSubscribe = () => () => {};
 
 // deck.gl color accessors take [r, g, b, a] (0-255), not CSS strings.
 export { DEFAULT_ARC_COLOR };
-// Airports have no visible marker (a flat disc on the globe's surface
-// z-fights with it and flickers, especially zoomed in and pitched on a
-// selected route) — the arc endpoints already show where they are. The
-// point layer is still drawn fully transparent so airports stay clickable:
-// deck.gl's picking pass uses its own picking colors, not the fill alpha.
+// The airports' dots are MapLibre's own circles (a deck.gl disc on the
+// globe's surface z-fights with it and flickers, especially zoomed in and
+// pitched on a selected route). deck.gl's point layer is still drawn, fully
+// transparent, so airports are clickable: its picking pass uses its own
+// picking colors, not the fill alpha.
 const MARKER_HIT_TARGET: [number, number, number, number] = [0, 0, 0, 0];
 
 type Rgb = [number, number, number];
@@ -155,62 +156,6 @@ function wholeGlobeCamera(
   };
 }
 
-// Points along a route's great circle, as [lng, lat], with longitudes kept
-// continuous (past ±180° rather than jumping back) so a route crossing the
-// antimeridian bounds the short way round.
-function greatCircle(arc: GlobeArc, steps: number): [number, number][] {
-  const rad = Math.PI / 180;
-  const vec = (lng: number, lat: number) => [
-    Math.cos(lat * rad) * Math.cos(lng * rad),
-    Math.cos(lat * rad) * Math.sin(lng * rad),
-    Math.sin(lat * rad),
-  ];
-  const a = vec(arc.startLng, arc.startLat);
-  const b = vec(arc.endLng, arc.endLat);
-  const omega = Math.acos(
-    Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])),
-  );
-  const out: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const sa =
-      omega < 1e-9 ? 1 - t : Math.sin((1 - t) * omega) / Math.sin(omega);
-    const sb = omega < 1e-9 ? t : Math.sin(t * omega) / Math.sin(omega);
-    const v = [0, 1, 2].map((k) => sa * a[k] + sb * b[k]);
-    let lng = Math.atan2(v[1], v[0]) / rad;
-    const lat = Math.atan2(v[2], Math.hypot(v[0], v[1])) / rad;
-    const prev = out[out.length - 1]?.[0];
-    if (prev !== undefined) {
-      while (lng - prev > 180) lng -= 360;
-      while (lng - prev < -180) lng += 360;
-    }
-    out.push([lng, lat]);
-  }
-  return out;
-}
-
-// The point on the globe at the middle of a set of points (the normalised
-// sum of their unit vectors): for two, the midpoint of the great circle
-// between them.
-function sphericalCentre(
-  points: { lng: number; lat: number }[],
-): [number, number] {
-  let x = 0;
-  let y = 0;
-  let z = 0;
-  for (const { lng, lat } of points) {
-    const lam = (lng * Math.PI) / 180;
-    const phi = (lat * Math.PI) / 180;
-    x += Math.cos(phi) * Math.cos(lam);
-    y += Math.cos(phi) * Math.sin(lam);
-    z += Math.sin(phi);
-  }
-  return [
-    (Math.atan2(y, x) * 180) / Math.PI,
-    (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI,
-  ];
-}
-
 // The bare flat map's edge fade (see the flat prop): two gradients, one
 // across and one down, intersected.
 const FLAT_EDGE_FADE =
@@ -240,6 +185,20 @@ const SPIN_DEGREES_PER_SECOND = 4;
 // engages for realistic data rather than only for globe-spanning ones.
 const SPIN_MAX_ZOOM = 5;
 
+// Opening on the user's flights: how much of the space they fill, and how
+// close that may bring a single short hop.
+const FLIGHTS_FILL = 0.74;
+const FLIGHTS_MAX_ZOOM = 6;
+// How far past the whole globe's zoom still counts as looking at all of it.
+const WHOLE_GLOBE_SLACK = 0.4;
+
+// Under the dots and names, so each route ends at its airport's dot.
+const UNDER_AIRPORTS = { beforeId: "airport-dots" } as object;
+
+// "Paris (Roissy-en-France, Val-d'Oise)" → "Paris".
+const shortCity = (city: string) =>
+  city.replace(/\s*\(.*\)$/, "").split(",")[0];
+
 export function FlightGlobe({
   points,
   arcs,
@@ -252,6 +211,7 @@ export function FlightGlobe({
   wholeGlobe = false,
   fill = false,
   insetLeft = 0,
+  world = false,
   onAirportClick,
 }: {
   points: GlobePoint[];
@@ -308,6 +268,9 @@ export function FlightGlobe({
    * map's left side: the globe (and every fit) centres in the space to
    * its right. */
   insetLeft?: number;
+  /** With wholeGlobe: show the whole world, rather than moving in on the
+   * part of it the flights are in. */
+  world?: boolean;
   /** Called with an airport's code when it's clicked (after flying in). */
   onAirportClick?: (code: string) => void;
 }) {
@@ -433,6 +396,20 @@ export function FlightGlobe({
     visibility.observe(container);
     let spinFrame = 0;
     let lastFrameTime = 0;
+    // Turning only as a whole globe: moved in on the flights, it would
+    // carry them out of view.
+    const spinMaxZoom = () =>
+      fillRef.current && wholeGlobeRef.current
+        ? wholeGlobeCamera(
+            0,
+            map.getCenter().lat,
+            Math.min(
+              container.clientWidth - insetLeftRef.current,
+              container.clientHeight,
+            ),
+            WHOLE_GLOBE_FILL_INTERACTIVE,
+          ).zoom + WHOLE_GLOBE_SLACK
+        : SPIN_MAX_ZOOM;
     const spinGlobe = (time: number) => {
       const deltaSeconds = lastFrameTime ? (time - lastFrameTime) / 1000 : 0;
       lastFrameTime = time;
@@ -442,7 +419,7 @@ export function FlightGlobe({
         !selectedIdRef.current &&
         !document.hidden &&
         onScreen &&
-        map.getZoom() < SPIN_MAX_ZOOM
+        map.getZoom() < spinMaxZoom()
       ) {
         const center = map.getCenter();
         center.lng -= SPIN_DEGREES_PER_SECOND * deltaSeconds;
@@ -650,9 +627,77 @@ export function FlightGlobe({
     });
 
     map.on("load", () => {
-      // Text labels for the two airports of the selected flight only —
-      // the dots themselves are drawn by the deck.gl ScatterplotLayer
-      // below.
+      // A dot for every airport flown to or from, and its name where
+      // there's room (the busiest first).
+      map.addSource("airports", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "airport-dots",
+        type: "circle",
+        source: "airports",
+        paint: {
+          "circle-radius": ["case", ["get", "dimmed"], 3, 4.5],
+          "circle-color": "#ffffff",
+          "circle-opacity": ["case", ["get", "dimmed"], 0.5, 1],
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#0a1622",
+          "circle-stroke-opacity": ["case", ["get", "dimmed"], 0.4, 1],
+        },
+      });
+      map.addLayer({
+        id: "airport-names",
+        type: "symbol",
+        source: "airports",
+        filter: ["!", ["get", "dimmed"]],
+        layout: {
+          "text-field": ["get", "label"],
+          "text-size": 13,
+          "text-font": ["Noto Sans Bold"],
+          // Beside the dot if there's room, on the side towards the middle
+          // of the flights, so names don't run off the edge of the view.
+          "text-variable-anchor-offset": [
+            "case",
+            ["get", "east"],
+            [
+              "literal",
+              [
+                "right",
+                [-0.8, 0],
+                "left",
+                [0.8, 0],
+                "top",
+                [0, 0.8],
+                "bottom",
+                [0, -0.8],
+              ],
+            ],
+            [
+              "literal",
+              [
+                "left",
+                [0.8, 0],
+                "right",
+                [-0.8, 0],
+                "top",
+                [0, 0.8],
+                "bottom",
+                [0, -0.8],
+              ],
+            ],
+          ],
+          "text-justify": "auto",
+          "symbol-sort-key": ["get", "order"],
+        },
+        paint: {
+          "text-color": "#ffffff",
+          "text-halo-color": "rgba(4, 12, 20, 0.85)",
+          "text-halo-width": 1.8,
+        },
+      });
+
+      // The two airports of the selected flight, always named.
       map.addSource("flight-point-labels", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -663,8 +708,9 @@ export function FlightGlobe({
         source: "flight-point-labels",
         layout: {
           "text-field": ["get", "label"],
-          "text-size": 12,
+          "text-size": 14,
           "text-font": ["Noto Sans Bold"],
+          "text-allow-overlap": true,
           // Each label sits on the side facing the route's other airport
           // (see "anchor" below), keeping both inside the view — always
           // placing them to the right pushed the eastern one off the edge,
@@ -678,15 +724,34 @@ export function FlightGlobe({
           "text-anchor": ["get", "anchor"],
         },
         paint: {
-          "text-color": "#1f2937",
-          "text-halo-color": "rgba(255, 255, 255, 0.9)",
-          "text-halo-width": 2,
+          "text-color": "#ffffff",
+          "text-halo-color": "rgba(4, 12, 20, 0.85)",
+          "text-halo-width": 1.8,
         },
       });
 
       const overlay = new MapboxOverlay({ interleaved: true, layers: [] });
       map.addControl(overlay);
       overlayRef.current = overlay;
+
+      // deck.gl 9.4 notes the canvas's height once and, as the map resizes
+      // the canvas itself, never again: after any change of size (a card
+      // opening, a phone turned on its side) every route is drawn that much
+      // too high or low. Put right here, from the canvas.
+      map.on("resize", () => {
+        const { width, height } = map.getCanvas();
+        (
+          overlay as unknown as {
+            _deck?: {
+              device?: {
+                canvasContext?: {
+                  _framebuffer?: { resize(size: [number, number]): void };
+                };
+              };
+            };
+          }
+        )._deck?.device?.canvasContext?._framebuffer?.resize([width, height]);
+      });
 
       // MapboxOverlay's own camera sync (for its interleaved picking
       // viewport, as opposed to the separately-and-correctly-synced
@@ -757,7 +822,8 @@ export function FlightGlobe({
         const hit = overlay.pickObject({
           x: event.point.x,
           y: event.point.y,
-          radius: 6,
+          // Easy to hit, with a fingertip too.
+          radius: 10,
           layerIds: ["flight-arcs", "flight-arcs-selected", "flight-points"],
         });
 
@@ -816,6 +882,7 @@ export function FlightGlobe({
   // selection change (e.g. picking a new route color) redraws the layers
   // without also flying the camera anywhere.
   const cameraSelectionRef = useRef<string | null>(null);
+  const cameraWorldRef = useRef(world);
   const pulseFrameRef = useRef(0);
   useEffect(() => () => cancelAnimationFrame(pulseFrameRef.current), []);
   useEffect(() => {
@@ -868,6 +935,7 @@ export function FlightGlobe({
           ? [
               new LineLayer<GlobeArc>({
                 id: `${id}-glow`,
+                ...UNDER_AIRPORTS,
                 data,
                 pickable: false,
                 parameters: { depthWriteEnabled: false },
@@ -879,6 +947,7 @@ export function FlightGlobe({
               }),
               new LineLayer<GlobeArc>({
                 id,
+                ...UNDER_AIRPORTS,
                 data,
                 pickable: true,
                 getSourcePosition: (d) => [d.startLng, d.startLat],
@@ -891,6 +960,7 @@ export function FlightGlobe({
           : [
               new ArcLayer<GlobeArc>({
                 id: `${id}-glow`,
+                ...UNDER_AIRPORTS,
                 data,
                 pickable: false,
                 greatCircle: true,
@@ -907,6 +977,7 @@ export function FlightGlobe({
               }),
               new ArcLayer<GlobeArc>({
                 id,
+                ...UNDER_AIRPORTS,
                 data,
                 pickable: true,
                 greatCircle: true,
@@ -935,7 +1006,16 @@ export function FlightGlobe({
       // pulse below.
       // Made once, so the pulse below doesn't have every other route drawn
       // up afresh each frame.
-      const otherArcs = arcs.filter((arc) => arc !== selectedArc);
+      // Each route once, by its latest flight, however often it was flown:
+      // laid over each other, their glows would add up to one thick band.
+      const routeKey = (arc: GlobeArc) =>
+        [arc.fromCode, arc.toCode].sort().join();
+      const byRoute = new Map<string, GlobeArc>();
+      for (const arc of arcs) {
+        if (!byRoute.has(routeKey(arc))) byRoute.set(routeKey(arc), arc);
+      }
+      if (selectedArc) byRoute.delete(routeKey(selectedArc));
+      const otherArcs = [...byRoute.values()];
       const selectedArcs = selectedArc ? [selectedArc] : [];
       const renderLayers = (pulse: number) => {
         const [r, g, b, a] = arcColors.glowSelected;
@@ -946,16 +1026,16 @@ export function FlightGlobe({
               otherArcs,
               selectedArc ? arcColors.dimmed : arcColors.base,
               selectedArc ? arcColors.glowDimmed : arcColors.glow,
-              1.3,
-              5,
+              2.2,
+              8,
             ),
             ...buildArcLayers(
               "flight-arcs-selected",
               selectedArcs,
               arcColors.selected,
               [r, g, b, Math.round(a + (230 - a) * pulse)],
-              2.5 + 1.5 * pulse,
-              9 + 16 * pulse,
+              3.5 + 1.5 * pulse,
+              12 + 16 * pulse,
             ),
             pointLayer,
           ],
@@ -974,7 +1054,7 @@ export function FlightGlobe({
             .map((point) => ({
               type: "Feature",
               properties: {
-                label: `${point.city} (${point.code})`,
+                label: `${shortCity(point.city)} (${point.code})`,
                 // The western airport's label reads rightward (toward the
                 // eastern one), and vice versa.
                 anchor:
@@ -986,6 +1066,35 @@ export function FlightGlobe({
               geometry: { type: "Point", coordinates: [point.lng, point.lat] },
             })),
         });
+      }
+
+      const [middleLng] = flightsArea(points, arcs)?.centre ?? [0];
+      const visits = new Map<string, number>();
+      for (const { fromCode, toCode } of arcs) {
+        visits.set(fromCode, (visits.get(fromCode) ?? 0) + 1);
+        visits.set(toCode, (visits.get(toCode) ?? 0) + 1);
+      }
+      (map.getSource("airports") as GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features: points.map((point) => ({
+          type: "Feature",
+          properties: {
+            label: `${shortCity(point.city)} (${point.code})`,
+            east: ((point.lng - middleLng + 540) % 360) - 180 > 0,
+            order: -(visits.get(point.code) ?? 0),
+            // While a flight is selected, the others stand back; its own
+            // two are named by the layer above.
+            dimmed: selectedArc !== null && !highlightedCodes.has(point.code),
+          },
+          geometry: { type: "Point", coordinates: [point.lng, point.lat] },
+        })),
+      });
+      if (map.getLayer("airport-names")) {
+        map.setLayoutProperty(
+          "airport-names",
+          "visibility",
+          selectedArc ? "none" : "visible",
+        );
       }
 
       const container = containerRef.current;
@@ -1032,14 +1141,44 @@ export function FlightGlobe({
         return { center: fit.center, zoom: fit.zoom, bearing: 0, pitch: 0 };
       };
 
+      // With nothing selected: the part of the world the flights are in,
+      // or all of it if asked for, or if that's where they are.
+      const overviewCamera = () => {
+        const whole = wholeCamera(points);
+        const area = world ? null : flightsArea(points, arcs);
+        if (!area) return whole;
+        if (flatRef.current) {
+          const fit = map.cameraForBounds(
+            new LngLatBounds([area.west, area.south], [area.east, area.north]),
+            { padding: ROUTE_FIT_PADDING, maxZoom: FLIGHTS_MAX_ZOOM },
+          );
+          return fit?.center && fit.zoom !== undefined
+            ? { center: fit.center, zoom: fit.zoom, bearing: 0, pitch: 0 }
+            : whole;
+        }
+        // Seen from straight above, something this far from the middle
+        // reaches the sine of that angle towards the sphere's edge.
+        const camera = wholeGlobeCamera(...area.centre, globeSpace, 1);
+        const reach = Math.sin((Math.max(area.reach, 0.5) * Math.PI) / 180);
+        return {
+          ...camera,
+          zoom: Math.max(
+            whole.zoom,
+            Math.min(
+              FLIGHTS_MAX_ZOOM,
+              camera.zoom + Math.log2(FLIGHTS_FILL / reach),
+            ),
+          ),
+        };
+      };
+
       // The first view: all the flights, or straight onto the one already
       // selected when the page opens with one (from a Flight Log link).
       if (!hasFitRef.current && points.length > 0 && wholeGlobeRef.current) {
         hasFitRef.current = true;
-        map.jumpTo(
-          selectedArc ? routeCamera(selectedArc) : wholeCamera(points),
-        );
+        map.jumpTo(selectedArc ? routeCamera(selectedArc) : overviewCamera());
         cameraSelectionRef.current = selectedId;
+        cameraWorldRef.current = world;
         return;
       }
       if (!hasFitRef.current && points.length > 0) {
@@ -1062,8 +1201,14 @@ export function FlightGlobe({
         }
       }
 
-      if (selectedId === cameraSelectionRef.current) return;
+      if (
+        selectedId === cameraSelectionRef.current &&
+        world === cameraWorldRef.current
+      ) {
+        return;
+      }
       cameraSelectionRef.current = selectedId;
+      cameraWorldRef.current = world;
 
       // Newly selected: pulse the route's glow a couple of times while the
       // camera flies to it, fading out as it arrives.
@@ -1081,12 +1226,11 @@ export function FlightGlobe({
       }
 
       if (wholeGlobeRef.current) {
-        // Zoom to fit the selected route, or back out to the whole globe
-        // facing all of them.
+        // Zoom to fit the selected route, or back out to all of them.
         if (points.length === 0) return;
         const camera = selectedArc
           ? routeCamera(selectedArc)
-          : wholeCamera(points);
+          : overviewCamera();
         flyToTracked(map, {
           ...camera,
           duration: selectedArc
@@ -1144,7 +1288,7 @@ export function FlightGlobe({
     // by then, so an update deferred to it would silently never apply.
     if (overlayRef.current) apply();
     else map.once("load", apply);
-  }, [arcs, points, selectedId, overviewMaxZoom, arcColor]);
+  }, [arcs, points, selectedId, overviewMaxZoom, arcColor, world]);
 
   return (
     <div

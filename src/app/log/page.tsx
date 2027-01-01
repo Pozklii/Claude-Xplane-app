@@ -185,104 +185,7 @@ export default async function LogPage(props: PageProps<"/log">) {
       </section>
 
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-12">
-        <NewFlightForm />
-
-        <section
-          className="m-rise flex flex-col gap-4 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
-          style={{ "--i": 2 } as React.CSSProperties}
-        >
-          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
-            Your flying
-          </h2>
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
-              Favourites
-            </h3>
-            {(favouriteAirline || favouriteAircraft) && (
-              <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-                {favouriteAirline && (
-                  <>
-                    <AirlineLogo
-                      name={favouriteAirline}
-                      iata={favouriteAirlineIata}
-                      size="md"
-                    />
-                    <span>{favouriteAirline}</span>
-                  </>
-                )}
-                {favouriteAirline && favouriteAircraft && (
-                  <span className="text-zinc-400">&middot;</span>
-                )}
-                {favouriteAircraft && <span>{favouriteAircraft}</span>}
-              </p>
-            )}
-            <FavouritesForm
-              favouriteAirline={favouriteAirline}
-              favouriteAircraft={favouriteAircraft}
-              airlineOptions={[
-                ...new Set([
-                  ...flying.airlines.map((airline) => airline.name),
-                  ...routeAirlines,
-                ]),
-              ]}
-              aircraftOptions={[
-                ...new Set([
-                  ...flights.map((flight) => flight.aircraft),
-                  ...KNOWN_AIRCRAFT,
-                ]),
-              ]}
-            />
-          </div>
-
-          {flying.airlines.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
-                Airlines you fly
-              </h3>
-              <ul className="flex flex-wrap gap-2">
-                {flying.airlines.map((airline) => (
-                  <li
-                    key={airline.name}
-                    className="flex items-center gap-2 rounded-full border border-black/[.08] py-1 pl-1 pr-3 text-xs text-zinc-700 dark:border-white/[.145] dark:text-zinc-300"
-                  >
-                    <AirlineLogo name={airline.name} iata={airline.iata} />
-                    {airline.name}
-                    <span className="tabular-nums text-zinc-500">
-                      &times;{airline.count}
-                    </span>
-                    {favouriteAirline &&
-                      (airline.iata
-                        ? airline.iata === favouriteAirlineIata
-                        : airline.name === favouriteAirline) && (
-                        <span className="text-amber-500" title="Favourite">
-                          &#9733;
-                        </span>
-                      )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {flying.countries.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
-                Countries you&apos;ve flown to or from
-              </h3>
-              <ul className="flex flex-wrap gap-2">
-                {flying.countries.map((country) => (
-                  <li
-                    key={country.code}
-                    className="flex items-center gap-1.5 rounded-full border border-black/[.08] px-2.5 py-1 text-xs text-zinc-700 dark:border-white/[.145] dark:text-zinc-300"
-                  >
-                    <Flag country={country.code} label={country.name} />
-                    {country.name}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
+        <NewFlightForm startOpen={!error && flights.length === 0} />
 
         {error && (
           <p className="text-sm text-red-600 dark:text-red-400">
@@ -293,7 +196,7 @@ export default async function LogPage(props: PageProps<"/log">) {
         <div className="flex flex-col gap-3">
           {!error && flights.length === 0 && (
             <p className="text-sm text-zinc-500 dark:text-zinc-500">
-              No flights logged yet. Add your first one above.
+              No flights logged yet. Add your first one with the form above.
             </p>
           )}
 
@@ -426,6 +329,103 @@ export default async function LogPage(props: PageProps<"/log">) {
             </Link>
           )}
         </div>
+
+        <section
+          className="m-rise flex flex-col gap-4 rounded-2xl border border-black/[.08] p-4 dark:border-white/[.145]"
+          style={{ "--i": 2 } as React.CSSProperties}
+        >
+          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
+            Your flying
+          </h2>
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
+              Favourites
+            </h3>
+            {(favouriteAirline || favouriteAircraft) && (
+              <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+                {favouriteAirline && (
+                  <>
+                    <AirlineLogo
+                      name={favouriteAirline}
+                      iata={favouriteAirlineIata}
+                      size="md"
+                    />
+                    <span>{favouriteAirline}</span>
+                  </>
+                )}
+                {favouriteAirline && favouriteAircraft && (
+                  <span className="text-zinc-400">&middot;</span>
+                )}
+                {favouriteAircraft && <span>{favouriteAircraft}</span>}
+              </p>
+            )}
+            <FavouritesForm
+              favouriteAirline={favouriteAirline}
+              favouriteAircraft={favouriteAircraft}
+              airlineOptions={[
+                ...new Set([
+                  ...flying.airlines.map((airline) => airline.name),
+                  ...routeAirlines,
+                ]),
+              ]}
+              aircraftOptions={[
+                ...new Set([
+                  ...flights.map((flight) => flight.aircraft),
+                  ...KNOWN_AIRCRAFT,
+                ]),
+              ]}
+            />
+          </div>
+
+          {flying.airlines.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
+                Airlines you fly
+              </h3>
+              <ul className="flex flex-wrap gap-2">
+                {flying.airlines.map((airline) => (
+                  <li
+                    key={airline.name}
+                    className="flex items-center gap-2 rounded-full border border-black/[.08] py-1 pl-1 pr-3 text-xs text-zinc-700 dark:border-white/[.145] dark:text-zinc-300"
+                  >
+                    <AirlineLogo name={airline.name} iata={airline.iata} />
+                    {airline.name}
+                    <span className="tabular-nums text-zinc-500">
+                      &times;{airline.count}
+                    </span>
+                    {favouriteAirline &&
+                      (airline.iata
+                        ? airline.iata === favouriteAirlineIata
+                        : airline.name === favouriteAirline) && (
+                        <span className="text-amber-500" title="Favourite">
+                          &#9733;
+                        </span>
+                      )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {flying.countries.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold text-black dark:text-zinc-50">
+                Countries you&apos;ve flown to or from
+              </h3>
+              <ul className="flex flex-wrap gap-2">
+                {flying.countries.map((country) => (
+                  <li
+                    key={country.code}
+                    className="flex items-center gap-1.5 rounded-full border border-black/[.08] px-2.5 py-1 text-xs text-zinc-700 dark:border-white/[.145] dark:text-zinc-300"
+                  >
+                    <Flag country={country.code} label={country.name} />
+                    {country.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
       </div>
     </SelectionProvider>
   );

@@ -265,3 +265,51 @@
     display: none;
   }
 }
+
+/* The Flight Map's list of flights (flight-list.tsx). On a wide screen it
+   scrolls within the page's height; stacked on a phone, it's just long. */
+.list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(8, 16, 24, 0.6);
+  border: 1px solid rgba(143, 208, 245, 0.14);
+}
+.listRows {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 1024px) {
+  .listRows {
+    max-height: max(220px, calc(100svh - 430px));
+  }
+}
+.listRows > li + li {
+  border-top: 1px solid rgba(143, 208, 245, 0.1);
+}
+.listRow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 11px 14px;
+  text-align: left;
+  font-size: 15px;
+  /* Within its row, which has no room around it to give. */
+  scale: none !important;
+}
+.listRow > :nth-child(2n) {
+  justify-self: end;
+}
+.listRow:hover {
+  background: rgba(143, 208, 245, 0.08);
+}
+.listRow[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--arc-color) 16%, transparent);
+  box-shadow: inset 3px 0 var(--arc-color);
+}
+.listRow:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: -2px;
+}

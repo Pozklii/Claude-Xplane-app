@@ -57,11 +57,11 @@ export default async function StatsPage() {
             Could not load flights: {error.message}
           </p>
         )}
+        {!error && <StatsView stats={stats} />}
         <ShareSettings
           share={share.data ?? null}
           available={sharingAvailable}
         />
-        {!error && <StatsView stats={stats} />}
       </div>
     </>
   );
