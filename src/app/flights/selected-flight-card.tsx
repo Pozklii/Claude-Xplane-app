@@ -297,6 +297,21 @@ export function SelectedFlightCard({
                 </dd>
               </div>
             )}
+            {/* Beside an aside, the rest of the flight's details finish the
+                column, rather than leaving a gap above a line of their
+                own. */}
+            {aside && (
+              <div className={"col-span-2 flex flex-col gap-1"}>
+                <dt className={styles.label}>Aircraft</dt>
+                <dd className={`${styles.stat} font-semibold`}>
+                  {flight.aircraft}
+                </dd>
+                <dd className={styles.soft}>
+                  {flight.airline ? `${flight.airline} · ` : ""}
+                  {formatDate(flight.date)}
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
         {aside && (
@@ -308,30 +323,32 @@ export function SelectedFlightCard({
           </div>
         )}
       </div>
-      <p
-        className={`${styles.reveal} ${styles.soft} flex flex-wrap items-center gap-1.5 text-xs`}
-        style={{ "--i": 2 } as React.CSSProperties}
-      >
-        {prominent && flight.airline ? (
-          // The airline and aircraft already head the prominent card.
-          <>
-            {formatDate(flight.date)}
-            {flight.conditions ? ` · ${flight.conditions}` : ""}
-          </>
-        ) : (
-          <>
-            {/* Only a real logo here, not the monogram fallback, which
+      {!aside && (
+        <p
+          className={`${styles.reveal} ${styles.soft} flex flex-wrap items-center gap-1.5 text-xs`}
+          style={{ "--i": 2 } as React.CSSProperties}
+        >
+          {prominent && flight.airline ? (
+            // The airline and aircraft already head the prominent card.
+            <>
+              {formatDate(flight.date)}
+              {flight.conditions ? ` · ${flight.conditions}` : ""}
+            </>
+          ) : (
+            <>
+              {/* Only a real logo here, not the monogram fallback, which
                 would read as clutter on the card (e.g. the landing page's
                 examples). */}
-            {flight.airline && flight.airlineIata && (
-              <AirlineLogo name={flight.airline} iata={flight.airlineIata} />
-            )}
-            {formatDate(flight.date)} &middot; {flight.aircraft}
-            {flight.airline ? ` · ${flight.airline}` : ""}
-            {flight.conditions ? ` · ${flight.conditions}` : ""}
-          </>
-        )}
-      </p>
+              {flight.airline && flight.airlineIata && (
+                <AirlineLogo name={flight.airline} iata={flight.airlineIata} />
+              )}
+              {formatDate(flight.date)} &middot; {flight.aircraft}
+              {flight.airline ? ` · ${flight.airline}` : ""}
+              {flight.conditions ? ` · ${flight.conditions}` : ""}
+            </>
+          )}
+        </p>
+      )}
 
       {showNotes && (
         <section

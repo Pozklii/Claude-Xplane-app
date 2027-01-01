@@ -23,7 +23,7 @@ const features = [
   {
     title: "Your data, backed up",
     description:
-      "Flights are stored in Supabase and tied to your account, accessible from anywhere.",
+      "Your flights are saved to your account, ready on any device you sign in from.",
   },
 ];
 

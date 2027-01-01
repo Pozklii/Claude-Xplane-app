@@ -70,8 +70,8 @@ function Icon({ name }: { name: IconName }) {
 }
 
 // On the landing page: working buttons once signed in; before that, the same
-// buttons greyed out behind a lock, so visitors can see what an account gets
-// them.
+// buttons with a lock, so visitors can see what an account gets them, each
+// going there by way of signing in.
 export function AppButtons({ signedIn }: { signedIn: boolean }) {
   if (signedIn) {
     return (
@@ -89,15 +89,15 @@ export function AppButtons({ signedIn }: { signedIn: boolean }) {
     <div className={styles.appButtons}>
       <div className={styles.appLinks}>
         {APP_LINKS.map((link) => (
-          <span
+          <Link
             key={link.href}
+            href={`/login?next=${encodeURIComponent(link.href)}`}
             className={`${styles.appLink} ${styles.appLinkLocked}`}
-            aria-disabled="true"
             title={`Sign in to use ${link.label}`}
           >
             <Icon name="lock" />
             {link.label}
-          </span>
+          </Link>
         ))}
       </div>
       <p className={styles.appLinksHint}>Sign in to use these.</p>

@@ -422,11 +422,9 @@ a.appLink:focus-visible {
   outline-offset: 2px;
 }
 .appLinkLocked {
-  color: rgba(230, 226, 236, 0.42);
-  background: rgba(40, 30, 50, 0.2);
-  border-color: rgba(230, 226, 236, 0.16);
-  cursor: not-allowed;
-  user-select: none;
+  color: rgba(240, 237, 245, 0.85);
+  background: rgba(20, 24, 48, 0.45);
+  border-color: rgba(230, 226, 236, 0.3);
 }
 .appLinksHint {
   font-size: 12px;
@@ -458,13 +456,20 @@ a.appLink:focus-visible {
   color: var(--on-bg-strong);
 }
 
-.cta {
-  color: var(--accent-mid);
-  border: 1.5px solid var(--accent-mid);
-}
-.cta:hover {
+/* The one thing to do here, so the one solid button. */
+.landing .hero .cta {
+  color: #1b1730;
   background: var(--accent-mid);
-  color: var(--bg);
+  border: 1.5px solid var(--accent-mid);
+  text-shadow: none;
+}
+.landing .hero .cta:hover {
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+.cta:focus-visible {
+  outline: 2px solid var(--on-bg-strong);
+  outline-offset: 3px;
 }
 
 .featureText {
@@ -513,6 +518,8 @@ a.appLink:focus-visible {
   color: var(--accent-bright);
   border-radius: 999px;
   padding: 2px 8px;
+  /* Its text, not its padding, in line with the card's edge. */
+  margin-right: -8px;
 }
 .showcaseToggle:hover {
   background: rgba(240, 200, 140, 0.12);
@@ -625,6 +632,13 @@ a.appLink:focus-visible {
 /* The distance in miles, under the nautical miles. */
 .showcaseCardSlot dd + dd {
   font-size: calc(0.88 * var(--u));
+}
+/* The aircraft: names run long, so smaller and free to wrap. */
+.showcaseCardSlot dl > :last-child dd {
+  white-space: normal;
+}
+.showcaseCardSlot dl > :last-child dt + dd {
+  font-size: calc(1.15 * var(--u));
 }
 .miniGlobe {
   width: calc(14.5 * var(--u));
