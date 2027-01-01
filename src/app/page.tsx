@@ -1,13 +1,12 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/user";
 import { AppButtons } from "./app-links";
 import { CloudSky } from "./cloud-sky";
 import { buildExampleShowcase } from "./example-flights";
-import { FlameMotes } from "./flame-motes";
 import { FLAME_LIBRARY } from "./flame-library";
 import { LandingShowcase } from "./landing-showcase";
+import { FlameMotes, SkyTraffic } from "./old-backgrounds";
 import { SKY_SCENES, type SkyName } from "./sky-scenes";
-import { SkyTraffic } from "./sky-traffic";
 import styles from "./home.module.css";
 
 const features = [
@@ -45,10 +44,7 @@ export default async function Home(props: PageProps<"/">) {
   const photo = bg === "johannesburg" || bg === "kloofendal";
   const clouds = !scene && !still && !golden && !photo;
   const { airports, initial } = buildExampleShowcase();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   return (
     <div

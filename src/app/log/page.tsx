@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/user";
 import { KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import { findAirline } from "@/lib/airlines";
 import { airportCodes, canonicalCode, findAirport } from "@/lib/airports";
@@ -41,6 +42,13 @@ export const metadata = { title: "Flight Log · Flight World" };
 // How many flights to list at first, and to add with each "Show more".
 const PAGE_SIZE = 50;
 
+// Every airline in the route table, offered as a favourite.
+const routeAirlines = [
+  ...new Set(
+    EXAMPLE_ROUTES.flatMap((route) => (route.airline ? [route.airline] : [])),
+  ),
+];
+
 // An airport as the filter lists it: one entry however it was typed.
 function airportOption(code: string) {
   const airport = findAirport(code);
@@ -56,28 +64,23 @@ function airportOption(code: string) {
 // summary, and the list of flights logged, with the picked flight's summary
 // card at the top (and a link to it on the Flight Map, which has the globe).
 export default async function LogPage(props: PageProps<"/log">) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (!user) {
     redirect("/login");
   }
+  const supabase = await createClient();
 
-  const [
-    { flights, error, mediaByFlight, details: flightDetails },
-    { data: preferences },
-    searchParams,
-  ] = await Promise.all([
-    loadFlightLog(supabase, user.id),
-    // Errors (e.g. the table not created yet) just mean no favourites.
-    supabase
-      .from("user_preferences")
-      .select("favourite_airline, favourite_aircraft")
-      .maybeSingle<Preferences>(),
-    props.searchParams,
-  ]);
+  const [{ flights, error, detail }, { data: preferences }, searchParams] =
+    await Promise.all([
+      loadFlightLog(supabase, user.id),
+      // Errors (e.g. the table not created yet) just mean no favourites.
+      supabase
+        .from("user_preferences")
+        .select("favourite_airline, favourite_aircraft")
+        .maybeSingle<Preferences>(),
+      props.searchParams,
+    ]);
 
   // The search, filters and sort (see LogFilters), from the address.
   const query = parseLogQuery(searchParams);
@@ -97,6 +100,7 @@ export default async function LogPage(props: PageProps<"/log">) {
   // A long log is listed a part at a time (?show=100…).
   const show = Math.max(PAGE_SIZE, Math.floor(Number(searchParams.show)) || 0);
   const shownFlights = matching.slice(0, show);
+  const { mediaByFlight, details: flightDetails } = await detail(shownFlights);
   const moreParams = new URLSearchParams(
     Object.entries(searchParams).flatMap(([key, value]) =>
       typeof value === "string" ? [[key, value]] : [],
@@ -109,11 +113,6 @@ export default async function LogPage(props: PageProps<"/log">) {
   const favouriteAirline = preferences?.favourite_airline ?? null;
   const favouriteAircraft = preferences?.favourite_aircraft ?? null;
   const favouriteAirlineIata = findAirline(favouriteAirline)?.iata ?? null;
-  const routeAirlines = [
-    ...new Set(
-      EXAMPLE_ROUTES.flatMap((route) => (route.airline ? [route.airline] : [])),
-    ),
-  ];
 
   return (
     <SelectionProvider>
@@ -292,7 +291,7 @@ export default async function LogPage(props: PageProps<"/log">) {
         )}
 
         <div className="flex flex-col gap-3">
-          {flights.length === 0 && (
+          {!error && flights.length === 0 && (
             <p className="text-sm text-zinc-500 dark:text-zinc-500">
               No flights logged yet. Add your first one above.
             </p>

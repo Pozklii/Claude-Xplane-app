@@ -27,11 +27,11 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Do not run any logic between createServerClient and getUser(): it
-  // refreshes the session token and must run on every request.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Do not run any logic between createServerClient and getClaims(): it
+  // refreshes an expiring session, and checks its token (usually without
+  // asking Supabase: see user.ts), and must run on every request.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims;
 
   const { pathname, search, searchParams } = request.nextUrl;
 

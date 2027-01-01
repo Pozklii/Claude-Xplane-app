@@ -1,12 +1,32 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { preconnect } from "react-dom";
 import { SlidePill } from "../slide-pill";
-import { FlightGlobe, type GlobeArc, type GlobePoint } from "./flight-globe";
+import type { GlobeArc, GlobePoint } from "./flight-globe";
 import { usePlanner } from "./planner-context";
 import { ROUTE_COLORS, useRouteColor } from "./route-color";
 import { SelectedFlightCard, type FlightDetails } from "./selected-flight-card";
+
+// The map libraries are most of this page's code, so they load beside the
+// page rather than before it: the header, figures and buttons work straight
+// away. Asked for as soon as this file runs, not once the page has drawn.
+const loadGlobe = () =>
+  import("./flight-globe").then((module) => module.FlightGlobe);
+if (typeof window !== "undefined") void loadGlobe().catch(() => {});
+const FlightGlobe = dynamic(loadGlobe, {
+  ssr: false,
+  loading: () => (
+    <div
+      role="status"
+      className="absolute inset-0 flex items-center justify-center text-sm text-white/50 lg:pl-[540px]"
+    >
+      <span className="m-fade">Loading the map…</span>
+    </div>
+  ),
+});
 
 const VIEW_STORAGE_KEY = "flightworld:map-view";
 
@@ -45,6 +65,9 @@ export function CustomizableGlobe({
   flat?: boolean;
 }) {
   const [arcColor, handleChange] = useRouteColor();
+  // A head start on reaching the map's two tile servers.
+  preconnect("https://tiles.openfreemap.org", { crossOrigin: "anonymous" });
+  preconnect("https://server.arcgisonline.com", { crossOrigin: "anonymous" });
   // Globe or flat 2D map (straight route lines), remembered likewise.
   const persistedView = useSyncExternalStore(
     noopSubscribe,

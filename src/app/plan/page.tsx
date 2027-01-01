@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/user";
 import { findAirline } from "@/lib/airlines";
 import type { SavedConfirmedFlight } from "../flights/confirmed-flight-actions";
 import type { ConfirmedFlight } from "../flights/confirmed-flight-store";
@@ -8,10 +9,7 @@ import { FlightPlanner } from "../flights/flight-planner";
 import { allRows } from "../flights/flights-data";
 import { summarizeFlying } from "../flights/flying-summary";
 import { PlannerProvider, type RoutePlan } from "../flights/planner-context";
-import {
-  buildChallenges,
-  buildSuggestionRoutes,
-} from "../flights/planner-data";
+import { getChallenges, getSuggestionRoutes } from "../flights/planner-data";
 import styles from "../home.module.css";
 
 export const metadata: Metadata = { title: "Flight Plan · Flight World" };
@@ -32,14 +30,12 @@ type LoggedFlight = {
 // (with `airline` and `aircraft`) with that flight in the route panel (a
 // logged flight's "Fly it again" and "Plan the return").
 export default async function PlanPage(props: PageProps<"/plan">) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (!user) {
     redirect("/login");
   }
+  const supabase = await createClient();
 
   const [{ data: flights }, { data: preferences }, searchParams, confirmed] =
     await Promise.all([
@@ -119,8 +115,8 @@ export default async function PlanPage(props: PageProps<"/plan">) {
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-6 py-12">
         <FlightPlanner
           quickCodes={flying.topAirports}
-          routes={buildSuggestionRoutes()}
-          challenges={buildChallenges()}
+          routes={getSuggestionRoutes()}
+          challenges={getChallenges()}
           defaultAircraft={favouriteAircraft ?? flying.topAircraft ?? "A320"}
           favouriteAirline={
             favouriteAirline

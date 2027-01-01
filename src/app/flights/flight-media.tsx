@@ -2,7 +2,13 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+
+// Supabase's browser code, fetched when a file is first added or removed: a
+// visitor only looking never needs it.
+const storage = async () => {
+  const { createClient } = await import("@/lib/supabase/client");
+  return createClient().storage.from("flight-media");
+};
 
 export type MediaItem = {
   path: string;
@@ -35,13 +41,10 @@ export function FlightMedia({
     if (!fileList || fileList.length === 0) return;
     setBusy("uploading");
     setError(null);
-    const supabase = createClient();
 
     for (const file of Array.from(fileList)) {
       const path = `${userId}/${flightId}/${Date.now()}-${sanitizeFilename(file.name)}`;
-      const { error: uploadError } = await supabase.storage
-        .from("flight-media")
-        .upload(path, file);
+      const { error: uploadError } = await (await storage()).upload(path, file);
 
       if (uploadError) {
         setError(uploadError.message);
@@ -57,10 +60,7 @@ export function FlightMedia({
   async function handleDelete(path: string) {
     setBusy("removing");
     setError(null);
-    const supabase = createClient();
-    const { error: deleteError } = await supabase.storage
-      .from("flight-media")
-      .remove([path]);
+    const { error: deleteError } = await (await storage()).remove([path]);
 
     setBusy(null);
     if (deleteError) {
@@ -86,6 +86,8 @@ export function FlightMedia({
                   <img
                     src={item.url}
                     alt={item.name}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </a>
@@ -93,6 +95,7 @@ export function FlightMedia({
                 <video
                   src={item.url}
                   controls
+                  preload="metadata"
                   className="h-full w-full object-cover"
                 />
               ) : (

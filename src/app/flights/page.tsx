@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/user";
 import { CustomizableGlobe } from "./customizable-globe";
 import { FlightsHeader } from "./flights-header";
 import { buildGlobeData, flightTotals, loadFlightLog } from "./flights-data";
@@ -18,16 +19,15 @@ export const metadata = { title: "Flight Map · Flight World" };
 export default async function FlightsPage(props: PageProps<"/flights">) {
   // ?map=2d starts on the flat map instead of the globe.
   const { map, flight } = await props.searchParams;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (!user) {
     redirect("/login");
   }
+  const supabase = await createClient();
 
-  const { flights, details } = await loadFlightLog(supabase, user.id);
+  const { flights, error, detail } = await loadFlightLog(supabase, user.id);
+  const { details } = await detail(flights);
   const totals = flightTotals(flights);
   const flying = summarizeFlying(flights);
   const { points, arcs, unresolvedCodes } = buildGlobeData(flights);
@@ -57,7 +57,12 @@ export default async function FlightsPage(props: PageProps<"/flights">) {
                 countries={flying.countries.length}
                 averageRating={totals.averageRating}
               >
-                {flights.length === 0 && (
+                {error && (
+                  <p role="alert" className="mt-3 text-sm text-red-300">
+                    Could not load your flights: {error.message}
+                  </p>
+                )}
+                {!error && flights.length === 0 && (
                   <p className={`${styles.featureText} mt-3 text-sm`}>
                     No flights yet: log your first one in the Flight Log.
                   </p>

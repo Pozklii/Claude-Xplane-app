@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/user";
 import { flightStats } from "@/lib/flight-stats";
 import { FlightsHeader } from "../flights/flights-header";
 import { flightTotals, loadFlights } from "../flights/flights-data";
@@ -15,14 +16,12 @@ const todayUtc = () => new Date().toISOString().slice(0, 10);
 // Flight Stats: the user's headline figures, hours per month, most-flown
 // aircraft and airports, longest flights and achievements.
 export default async function StatsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (!user) {
     redirect("/login");
   }
+  const supabase = await createClient();
 
   const [{ data, error }, share] = await Promise.all([
     loadFlights(supabase),
@@ -62,7 +61,7 @@ export default async function StatsPage() {
           share={share.data ?? null}
           available={sharingAvailable}
         />
-        <StatsView stats={stats} />
+        {!error && <StatsView stats={stats} />}
       </div>
     </>
   );

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/user";
 import { loadFlights } from "../../flights/flights-data";
 import styles from "../../home.module.css";
 import { ImportFlights } from "./import-flights";
@@ -10,11 +11,9 @@ export const metadata = { title: "Import flights · Flight World" };
 // Adding flights to the log from a file: X-Plane's own logbook, or a CSV
 // (such as the Flight Log's download, to restore it).
 export default async function ImportPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
   if (!user) redirect("/login");
+  const supabase = await createClient();
 
   const { data, error } = await loadFlights(supabase);
 

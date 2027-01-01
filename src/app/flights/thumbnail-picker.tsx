@@ -2,13 +2,18 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { sanitizeFilename } from "./flight-media";
 import { thumbnailFolder } from "./thumbnail-path";
 import styles from "./selected-flight.module.css";
 
 export type ThumbnailChoice = { path: string; name: string; url: string };
 
+// Supabase's browser code, fetched when a file is first added or removed: a
+// visitor only looking never needs it.
+const storage = async () => {
+  const { createClient } = await import("@/lib/supabase/client");
+  return createClient().storage.from("flight-media");
+};
 
 function newThumbnailPath(userId: string, flightId: string, name: string) {
   return `${thumbnailFolder(userId, flightId)}/${Date.now()}-${sanitizeFilename(name)}`;
@@ -49,9 +54,7 @@ export function ThumbnailPicker({
       return;
     }
     if (currentThumbnailPath) {
-      await createClient()
-        .storage.from("flight-media")
-        .remove([currentThumbnailPath]);
+      await (await storage()).remove([currentThumbnailPath]);
     }
     setBusy(false);
     onDone();
@@ -59,26 +62,28 @@ export function ThumbnailPicker({
   }
 
   const chooseExisting = (image: ThumbnailChoice) =>
-    replaceWith(() =>
-      createClient()
-        .storage.from("flight-media")
-        .copy(image.path, newThumbnailPath(userId, flightId, image.name)),
+    replaceWith(async () =>
+      (await storage()).copy(
+        image.path,
+        newThumbnailPath(userId, flightId, image.name),
+      ),
     );
 
   const uploadNew = (file: File) =>
-    replaceWith(() =>
-      createClient()
-        .storage.from("flight-media")
-        .upload(newThumbnailPath(userId, flightId, file.name), file),
+    replaceWith(async () =>
+      (await storage()).upload(
+        newThumbnailPath(userId, flightId, file.name),
+        file,
+      ),
     );
 
   async function resetToDefault() {
     if (!currentThumbnailPath) return;
     setBusy(true);
     setError(null);
-    const { error: removeError } = await createClient()
-      .storage.from("flight-media")
-      .remove([currentThumbnailPath]);
+    const { error: removeError } = await (
+      await storage()
+    ).remove([currentThumbnailPath]);
     setBusy(false);
     if (removeError) {
       setError(removeError.message);
@@ -118,7 +123,7 @@ export function ThumbnailPicker({
             aria-pressed={isCurrent(image)}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={image.url} alt="" />
+            <img src={image.url} alt="" loading="lazy" decoding="async" />
           </button>
         ))}
         <button

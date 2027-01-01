@@ -12,6 +12,8 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  // Only the share link's box uses it, so it's fetched there, not up front.
+  preload: false,
 });
 
 export const metadata: Metadata = {

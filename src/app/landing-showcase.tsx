@@ -20,6 +20,7 @@ import {
   type ExampleAirport,
   type ExampleFlight,
 } from "@/lib/example-flights/generate";
+import { preconnect } from "react-dom";
 import { localToday } from "@/lib/dates";
 import styles from "./home.module.css";
 
@@ -64,6 +65,8 @@ function Showcase({
   initial: ExampleFlight[];
 }) {
   const { selectedFlightId, setSelectedFlightId } = useSelection();
+  // The mini globe's imagery: a head start on reaching its server.
+  preconnect("https://server.arcgisonline.com", { crossOrigin: "anonymous" });
   const [paused, setPaused] = useState(false);
   // Waiting while a visitor turns the globe, so it isn't swapped for the
   // next flight's under their hand.

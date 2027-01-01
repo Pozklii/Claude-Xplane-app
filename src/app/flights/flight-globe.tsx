@@ -45,6 +45,7 @@ const SATELLITE_MAX_ZOOM = 19;
 const SATELLITE_CREDIT =
   "Esri, Maxar, Earthstar Geographics, and the GIS User Community";
 const MAP_HEIGHT = 480;
+const MAX_PIXEL_RATIO = 2;
 
 // MapLibre needs WebGL2, and throws when it can't get it (some browsers
 // and managed PCs have WebGL switched off), which would otherwise take the
@@ -389,6 +390,9 @@ export function FlightGlobe({
         // OpenMapTiles and OpenStreetMap — are given in the caption below
         // instead, styled to sit on the page rather than over the globe.
         attributionControl: false,
+        // A phone's three pixels to the point look no sharper here than
+        // two, and are more than twice as many to draw every frame.
+        pixelRatio: Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO),
         interactive: interactiveRef.current,
       });
     } catch {
@@ -420,6 +424,13 @@ export function FlightGlobe({
       "(prefers-reduced-motion: reduce)",
     ).matches;
     let userInteracting = false;
+    // Scrolled off the screen (a shared map's stats are below it), it
+    // rests.
+    let onScreen = true;
+    const visibility = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+    });
+    visibility.observe(container);
     let spinFrame = 0;
     let lastFrameTime = 0;
     const spinGlobe = (time: number) => {
@@ -430,6 +441,7 @@ export function FlightGlobe({
         !cameraAnimatingRef.current &&
         !selectedIdRef.current &&
         !document.hidden &&
+        onScreen &&
         map.getZoom() < SPIN_MAX_ZOOM
       ) {
         const center = map.getCenter();
@@ -787,6 +799,7 @@ export function FlightGlobe({
     return () => {
       cancelAnimationFrame(spinFrame);
       resizeObserver.disconnect();
+      visibility.disconnect();
       map.remove();
       mapRef.current = null;
       overlayRef.current = null;
@@ -920,13 +933,17 @@ export function FlightGlobe({
 
       // pulse (0-1) swells the selected route's glow; see the selection
       // pulse below.
+      // Made once, so the pulse below doesn't have every other route drawn
+      // up afresh each frame.
+      const otherArcs = arcs.filter((arc) => arc !== selectedArc);
+      const selectedArcs = selectedArc ? [selectedArc] : [];
       const renderLayers = (pulse: number) => {
         const [r, g, b, a] = arcColors.glowSelected;
         overlayRef.current?.setProps({
           layers: [
             ...buildArcLayers(
               "flight-arcs",
-              arcs.filter((arc) => arc !== selectedArc),
+              otherArcs,
               selectedArc ? arcColors.dimmed : arcColors.base,
               selectedArc ? arcColors.glowDimmed : arcColors.glow,
               1.3,
@@ -934,7 +951,7 @@ export function FlightGlobe({
             ),
             ...buildArcLayers(
               "flight-arcs-selected",
-              selectedArc ? [selectedArc] : [],
+              selectedArcs,
               arcColors.selected,
               [r, g, b, Math.round(a + (230 - a) * pulse)],
               2.5 + 1.5 * pulse,
@@ -948,8 +965,7 @@ export function FlightGlobe({
       renderLayers(0);
 
       const labelSource = map.getSource("flight-point-labels") as
-        | GeoJSONSource
-        | undefined;
+        GeoJSONSource | undefined;
       if (labelSource) {
         labelSource.setData({
           type: "FeatureCollection",

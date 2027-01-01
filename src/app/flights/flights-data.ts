@@ -95,16 +95,25 @@ async function listFolders(supabase: Client, userId: string) {
 
 const SIGNED_AT_ONCE = 500;
 
-/** The user's uploaded media and chosen thumbnails, by flight, with links
- * to show them that last an hour. */
-async function loadMedia(supabase: Client, userId: string) {
+/** The media and chosen thumbnails among these files, by flight, with links
+ * to show them that last an hour; only for the flights asked for, if given
+ * (each link is a few hundred characters on the page). */
+async function signMedia(
+  supabase: Client,
+  files: string[],
+  flightIds?: Set<string>,
+) {
   const media = new Map<string, MediaItem[]>();
   const thumbnails = new Map<string, Thumbnail>();
   // By name, which starts with the upload time: oldest first, so the last
   // thumbnail is the newest (in case a replace was interrupted before the
   // old one was removed).
-  const paths = (await listUserFiles(supabase, userId))
-    .filter((path) => !path.endsWith("/.emptyFolderPlaceholder"))
+  const paths = files
+    .filter((path) => {
+      if (path.endsWith("/.emptyFolderPlaceholder")) return false;
+      const [, folder, name] = path.split("/");
+      return flightIds?.has(folder === "thumbnails" ? name : folder) ?? true;
+    })
     .sort();
   const batches = Array.from(
     { length: Math.ceil(paths.length / SIGNED_AT_ONCE) },
@@ -309,19 +318,29 @@ export async function loadFlights(supabase: Client) {
   };
 }
 
-/** The user's flights with everything the pages show about them. */
+/** The user's flights, and a way to get everything the pages show about the
+ * ones they're showing: all of them on the map, a part at a time in the
+ * log. */
 export async function loadFlightLog(supabase: Client, userId: string) {
-  const [{ data, error }, { media, thumbnails }] = await Promise.all([
+  const [{ data, error }, files] = await Promise.all([
     loadFlights(supabase),
-    loadMedia(supabase, userId),
+    listUserFiles(supabase, userId),
   ]);
   const flights = data ?? [];
-  return {
-    flights,
-    error,
-    mediaByFlight: media,
-    details: buildFlightDetails(flights, media, thumbnails),
+  const detail = async (shown: Flight[]) => {
+    const { media, thumbnails } = await signMedia(
+      supabase,
+      files,
+      shown.length < flights.length
+        ? new Set(shown.map((flight) => flight.id))
+        : undefined,
+    );
+    return {
+      mediaByFlight: media,
+      details: buildFlightDetails(shown, media, thumbnails),
+    };
   };
+  return { flights, error, detail };
 }
 
 /** Totals for the pages' headers. */

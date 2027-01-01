@@ -73,8 +73,18 @@ const challengingCodes = new Set(
   CHALLENGING_AIRPORTS.flatMap((airport) => [airport.icao, airport.iata]),
 );
 
+// Both lists are the same for everyone, so each is worked out once.
+let suggestionRoutes: SuggestionRoute[] | null = null;
+let challenges: ChallengeCardData[] | null = null;
+
 /** Every real-world route in the route table, resolved for display. */
-export function buildSuggestionRoutes(): SuggestionRoute[] {
+export const getSuggestionRoutes = () =>
+  (suggestionRoutes ??= buildSuggestionRoutes());
+
+/** The challenging airports, with their facts and a route in to try. */
+export const getChallenges = () => (challenges ??= buildChallenges());
+
+function buildSuggestionRoutes(): SuggestionRoute[] {
   const routes: SuggestionRoute[] = [];
   for (const route of EXAMPLE_ROUTES) {
     const from = findAirport(route.between[0]);
@@ -96,8 +106,7 @@ export function buildSuggestionRoutes(): SuggestionRoute[] {
   return routes;
 }
 
-/** The challenging airports, with their facts and a route in to try. */
-export function buildChallenges(): ChallengeCardData[] {
+function buildChallenges(): ChallengeCardData[] {
   return CHALLENGING_AIRPORTS.flatMap((challenge) => {
     const facts = getAirportFacts(challenge.icao);
     if (!facts) return [];
