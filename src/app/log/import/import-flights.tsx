@@ -19,9 +19,9 @@ const BATCH = 500;
 const LISTED = 100;
 
 const primaryButton =
-  "rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background hover:bg-[#383838] disabled:opacity-60 dark:hover:bg-[#ccc]";
+  "rounded-full bg-gold px-5 py-2 text-sm font-medium text-ink hover:bg-gold-bright disabled:opacity-60";
 const secondaryButton =
-  "rounded-full border border-black/[.08] px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]";
+  "rounded-full border border-black/[.08] px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10";
 
 type Row = {
   flight: ImportedFlight;

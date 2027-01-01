@@ -17,7 +17,7 @@ export function PageSkeleton({
       aria-label={`Opening ${title}`}
       className="flex flex-1 flex-col"
     >
-      <div className={styles.page}>
+      <div className={`${styles.page} ${styles.skyBand}`}>
         <div
           className={`mx-auto flex w-full flex-col gap-3 px-6 py-12 ${centered ? "max-w-5xl items-center" : width}`}
         >

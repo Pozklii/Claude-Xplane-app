@@ -55,7 +55,7 @@ export function NewFlightForm({ startOpen }: { startOpen: boolean }) {
           className={`rounded-full px-5 py-2.5 text-sm font-semibold ${
             open
               ? "border border-black/[.12] text-zinc-700 hover:bg-black/[.04] dark:border-white/[.2] dark:text-zinc-300 dark:hover:bg-white/[.08]"
-              : "border border-transparent bg-foreground text-background hover:bg-[#383838] dark:hover:bg-[#ccc]"
+              : "border border-transparent bg-gold text-ink hover:bg-gold-bright"
           }`}
         >
           {open ? "Close" : "+ Log a flight"}
@@ -158,7 +158,7 @@ export function NewFlightForm({ startOpen }: { startOpen: boolean }) {
         <button
           type="submit"
           disabled={pending}
-          className="self-start rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] disabled:opacity-60 dark:hover:bg-[#ccc]"
+          className="self-start rounded-full bg-gold px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-gold-bright disabled:opacity-60"
         >
           {pending ? "Adding…" : "Add flight"}
         </button>

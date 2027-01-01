@@ -27,9 +27,9 @@ const fieldClass =
   "w-full rounded-lg border border-black/[.08] bg-white px-3 py-2 text-sm text-black outline-none focus:border-black/30 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50";
 const labelClass = "text-xs font-medium uppercase tracking-wide text-zinc-500";
 const secondaryButton =
-  "rounded-full border border-black/[.08] px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]";
+  "rounded-full border border-black/[.08] px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10";
 const primaryButton =
-  "rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] disabled:opacity-60 dark:hover:bg-[#ccc]";
+  "rounded-full bg-gold px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-gold-bright disabled:opacity-60";
 
 /** Hours rounded to the log's tenths (at least 0.1). */
 const tenths = (hours: number) => Math.max(0.1, Math.round(hours * 10) / 10);
@@ -345,7 +345,7 @@ function LogCompletedFlight({
           <button
             type="button"
             onClick={() => setHours(String(tenths(elapsed)))}
-            className="rounded-full border border-black/[.08] px-2.5 py-0.5 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]"
+            className="rounded-full border border-black/[.08] px-2.5 py-0.5 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10"
           >
             Use time since confirming ({tenths(elapsed).toFixed(1)}h)
           </button>

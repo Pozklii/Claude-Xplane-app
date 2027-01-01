@@ -8,6 +8,7 @@ import type { ConfirmedFlight } from "../flights/confirmed-flight-store";
 import { FlightPlanner } from "../flights/flight-planner";
 import { allRows } from "../flights/flights-data";
 import { summarizeFlying } from "../flights/flying-summary";
+import { suggestNextFlights } from "../flights/next-flights";
 import { PlannerProvider, type RoutePlan } from "../flights/planner-context";
 import { getChallenges, getSuggestionRoutes } from "../flights/planner-data";
 import styles from "../home.module.css";
@@ -43,6 +44,9 @@ export default async function PlanPage(props: PageProps<"/plan">) {
         supabase
           .from("flights")
           .select("airline, aircraft, departure, arrival", { count: "exact" })
+          // Newest first, as in the log.
+          .order("flown_on", { ascending: false })
+          .order("created_at", { ascending: false })
           .order("id")
           .range(from, to)
           .returns<LoggedFlight[]>(),
@@ -76,6 +80,13 @@ export default async function PlanPage(props: PageProps<"/plan">) {
   const flying = summarizeFlying(flights ?? []);
   const favouriteAirline = preferences?.favourite_airline ?? null;
   const favouriteAircraft = preferences?.favourite_aircraft ?? null;
+  const aircraft = favouriteAircraft ?? flying.topAircraft ?? "A320";
+  const favourite = favouriteAirline
+    ? {
+        name: favouriteAirline,
+        iata: findAirline(favouriteAirline)?.iata ?? null,
+      }
+    : null;
   const text = (value: string | string[] | undefined) =>
     typeof value === "string" ? value.trim().slice(0, 80) : "";
   const code = (value: string | string[] | undefined) =>
@@ -100,7 +111,7 @@ export default async function PlanPage(props: PageProps<"/plan">) {
       initialAirport={initialAirport}
       initialPlan={initialPlan}
     >
-      <section className={styles.page}>
+      <section className={`${styles.page} ${styles.skyBand}`}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-6 py-12">
           <h1 className={`${styles.introHeading} text-3xl font-semibold`}>
             Flight Plan
@@ -117,15 +128,15 @@ export default async function PlanPage(props: PageProps<"/plan">) {
           quickCodes={flying.topAirports}
           routes={getSuggestionRoutes()}
           challenges={getChallenges()}
-          defaultAircraft={favouriteAircraft ?? flying.topAircraft ?? "A320"}
-          favouriteAirline={
-            favouriteAirline
-              ? {
-                  name: favouriteAirline,
-                  iata: findAirline(favouriteAirline)?.iata ?? null,
-                }
-              : null
-          }
+          defaultAircraft={aircraft}
+          favouriteAirline={favourite}
+          nextFlights={suggestNextFlights({
+            lastArrival: flights?.[0]?.arrival ?? null,
+            knownAirports: flying.topAirports,
+            flownPairs: flying.flownPairs,
+            aircraft,
+            favouriteAirline: favourite,
+          })}
           flownRouteKeys={flying.flownPairs}
           savedConfirmedFlight={savedConfirmedFlight}
         />

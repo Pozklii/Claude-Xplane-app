@@ -39,7 +39,7 @@ export default async function StatsPage() {
 
   return (
     <>
-      <section className={styles.page}>
+      <section className={`${styles.page} ${styles.skyBand}`}>
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-12">
           <FlightsHeader
             title="Flight Stats"

@@ -149,7 +149,7 @@ function WeatherPanel({ airport }: { airport: AirportLookup }) {
           type="button"
           onClick={() => setRefreshCount((n) => n + 1)}
           disabled={!current}
-          className="rounded-full border border-black/[.08] px-3 py-1 text-xs text-zinc-600 transition-colors hover:bg-black/[.04] disabled:opacity-50 dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-[#1a1a1a]"
+          className="rounded-full border border-black/[.08] px-3 py-1 text-xs text-zinc-600 transition-colors hover:bg-black/[.04] disabled:opacity-50 dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-white/10"
         >
           Refresh
         </button>
@@ -266,7 +266,7 @@ function AirportDetails({
         type="button"
         onClick={onToggleWeather}
         aria-expanded={showWeather}
-        className="self-start rounded-full border border-black/[.08] px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]"
+        className="self-start rounded-full border border-black/[.08] px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10"
       >
         {showWeather ? "Hide live METAR" : "Show live METAR"}
       </button>
@@ -322,7 +322,7 @@ export function AirportExplorer({ quickCodes }: { quickCodes: string[] }) {
         />
         <button
           type="submit"
-          className="rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
+          className="rounded-full bg-gold px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-gold-bright"
         >
           Look up
         </button>
@@ -331,7 +331,7 @@ export function AirportExplorer({ quickCodes }: { quickCodes: string[] }) {
             key={code}
             type="button"
             onClick={() => openAirport(code, { scroll: false })}
-            className="rounded-full border border-black/[.08] px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-[#1a1a1a]"
+            className="rounded-full border border-black/[.08] px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-white/10"
           >
             {code}
           </button>
@@ -340,8 +340,8 @@ export function AirportExplorer({ quickCodes }: { quickCodes: string[] }) {
 
       {!airportCode && (
         <p className="text-sm text-zinc-500">
-          Search for an airport, click one on the globe, or pick one of yours
-          above for a fact about it and, if you like, its live weather.
+          Look up an airport, or pick one of yours above, for its details and
+          live weather.
         </p>
       )}
       {airportCode && !current && (

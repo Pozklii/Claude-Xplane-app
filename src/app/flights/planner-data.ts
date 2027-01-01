@@ -9,6 +9,7 @@ import {
 } from "@/lib/challenging-airports";
 import { AIRCRAFT, EXAMPLE_ROUTES } from "@/lib/example-flights/routes";
 import { distanceNm } from "@/lib/geo";
+import { shortCity } from "@/lib/short-city";
 
 export type PlannerAirport = {
   code: string;
@@ -51,11 +52,6 @@ export type ChallengeCardData = {
     hours: number;
   } | null;
 };
-
-// The dataset's long city names ("Paris (Roissy-en-France, Val-d'Oise)")
-// read better short, as on the landing page.
-const shortCity = (city: string) =>
-  city.replace(/\s*\(.*\)$/, "").split(",")[0];
 
 const plannerAirport = (airport: Airport): PlannerAirport => ({
   code: airport.code,

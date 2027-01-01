@@ -15,7 +15,7 @@ const fieldClass =
 const invalidClass = "border-red-400 dark:border-red-500/70";
 const labelClass = "text-xs font-medium uppercase tracking-wide text-zinc-500";
 const chipClass =
-  "rounded-full border border-black/[.08] px-2.5 py-0.5 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]";
+  "rounded-full border border-black/[.08] px-2.5 py-0.5 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10";
 
 /** Hours rounded to the log's tenths (at least 0.1). */
 const tenths = (hours: number) => Math.max(0.1, Math.round(hours * 10) / 10);

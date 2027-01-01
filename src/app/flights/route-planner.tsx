@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { estimateHours, KNOWN_AIRCRAFT } from "@/lib/aircraft";
 import { formatDuration } from "@/lib/dates";
 import { distanceNm } from "@/lib/geo";
@@ -14,7 +14,8 @@ import {
   useConfirmedFlight,
 } from "./confirmed-flight-store";
 import { FlightPlanLinks } from "./flight-plan-links";
-import { RouteLine } from "./route-line";
+import { useRouteColor } from "./route-color";
+import { MiniGlobe, type MiniGlobeView } from "../mini-globe";
 import { ROUTE_PLAN_ID, usePlanner } from "./planner-context";
 
 const MI_PER_NM = 1.15078;
@@ -75,6 +76,35 @@ function AirportField({
         unknownHint="No airport with that code."
         className="rounded-lg border border-black/[.08] bg-white px-3 py-2 text-base font-semibold text-black outline-none placeholder:font-normal focus:border-black/30 dark:border-white/[.145] dark:bg-zinc-950 dark:text-zinc-50"
       />
+    </div>
+  );
+}
+
+// The planned route on a satellite globe, like the landing page's: turned
+// and zoomed to it, and draggable.
+function RouteMap({ a, b }: { a: AirportLookup; b: AirportLookup }) {
+  const [color] = useRouteColor();
+  const view = useRef<MiniGlobeView>(null);
+  const route = useMemo(
+    () => ({
+      startLat: a.lat,
+      startLng: a.lon,
+      endLat: b.lat,
+      endLng: b.lon,
+    }),
+    [a.lat, a.lon, b.lat, b.lon],
+  );
+  return (
+    <div
+      className="shrink-0 text-xs text-zinc-500"
+      style={
+        {
+          "--u": "1.15rem",
+          "--on-bg-soft": "currentColor",
+        } as React.CSSProperties
+      }
+    >
+      <MiniGlobe route={route} color={color} viewRef={view} />
     </div>
   );
 }
@@ -178,7 +208,7 @@ export function RoutePlanner({
           }}
           aria-label="Swap From and To"
           title="Swap"
-          className="self-center rounded-full border border-black/[.08] p-2 text-zinc-600 transition-colors hover:bg-black/[.04] sm:mt-6 dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-[#1a1a1a]"
+          className="self-center rounded-full border border-black/[.08] p-2 text-zinc-600 transition-colors hover:bg-black/[.04] sm:mt-6 dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-white/10"
         >
           <svg
             viewBox="0 0 16 16"
@@ -255,13 +285,13 @@ export function RoutePlanner({
         <div
           // A new route comes in afresh.
           key={`${both.a.code}-${both.b.code}`}
-          className="m-rise flex flex-col gap-3 border-t border-black/[.06] pt-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/[.08]"
+          className="m-rise flex flex-col items-center gap-5 border-t border-black/[.06] pt-4 sm:flex-row sm:gap-8 dark:border-white/[.08]"
         >
-          <div className="flex flex-col gap-1">
+          <RouteMap a={both.a} b={both.b} />
+          <div className="flex w-full min-w-0 flex-1 flex-col gap-1">
             <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
               {both.a.code} &rarr; {both.b.code} distance
             </p>
-            <RouteLine from={both.a.code} to={both.b.code} />
             <p className="text-3xl font-semibold tabular-nums text-black dark:text-zinc-50">
               <CountUp value={nm} format={(n) => `${fmt(n)} nm`} />
             </p>
@@ -271,18 +301,18 @@ export function RoutePlanner({
                 ? `in ${/^[AEIOU]/i.test(knownAircraft) ? "an" : "a"} ${knownAircraft}`
                 : `at ${AVERAGE_KT} kt`}
             </p>
-          </div>
-          <div className="flex gap-2">
-            {[both.a, both.b].map((airport) => (
-              <button
-                key={airport.code}
-                type="button"
-                onClick={() => openAirport(airport.code)}
-                className="whitespace-nowrap rounded-full border border-black/[.08] px-3 py-1.5 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]"
-              >
-                {airport.code} weather &amp; info
-              </button>
-            ))}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {[both.a, both.b].map((airport) => (
+                <button
+                  key={airport.code}
+                  type="button"
+                  onClick={() => openAirport(airport.code)}
+                  className="whitespace-nowrap rounded-full border border-black/[.08] px-3 py-1.5 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10"
+                >
+                  {airport.code} weather &amp; info
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : (
@@ -313,7 +343,7 @@ export function RoutePlanner({
                 type="button"
                 onClick={confirm}
                 disabled={!aircraft.trim()}
-                className="rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-[#ccc]"
+                className="rounded-full bg-gold px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-gold-bright disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Confirm flight
               </button>

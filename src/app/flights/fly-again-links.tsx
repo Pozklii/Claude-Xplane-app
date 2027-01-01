@@ -7,7 +7,7 @@ export function FlyAgainLinks({
   to,
   airline,
   aircraft,
-  className = "text-xs font-medium text-blue-700 underline-offset-4 hover:underline dark:text-blue-400",
+  className = "text-xs font-medium text-amber-800 underline-offset-4 hover:underline dark:text-gold",
 }: {
   from: string;
   to: string;

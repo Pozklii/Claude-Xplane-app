@@ -135,7 +135,8 @@ const WHOLE_GLOBE_OVERHANG = 0.2;
 const WHOLE_GLOBE_FILL = 0.92 / (1 + 2 * WHOLE_GLOBE_OVERHANG);
 // An interactive whole globe's container isn't oversized (see the
 // wholeGlobe prop), so the sphere leaves a margin inside it instead.
-const WHOLE_GLOBE_FILL_INTERACTIVE = 0.82;
+// Seen from as near as the camera is, it looks a fifth smaller than this.
+const WHOLE_GLOBE_FILL_INTERACTIVE = 1.06;
 
 // A camera looking straight down at [lng, lat], zoomed so the whole sphere
 // fills `fill` of a container `width` pixels across. MapLibre scales the

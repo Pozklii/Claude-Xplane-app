@@ -5,15 +5,40 @@
    section. The flights page uses these; the landing page swaps in its
    golden-hour ones (.landing). */
 .page {
-  --bg: #020304;
+  --bg: #0a1226;
   --on-bg-strong: #f1f6fa;
   --on-bg: #e7eef5;
-  --on-bg-soft: #93aec2;
-  --accent: #3f7fb5;
-  --accent-mid: #5a9fd4;
-  --accent-bright: #8fd0f5;
+  --on-bg-soft: #a9bdd6;
+  --accent: #e8b96a;
+  --accent-mid: #f3d29a;
+  --accent-bright: #f3d29a;
   background: var(--bg);
   color: var(--on-bg);
+}
+
+/* The top of the log, plan and stats pages: the landing page's kind of sky
+   (a photographed one, from Poly Haven, CC0), its clear blue under the
+   title, settling into the page at the bottom. */
+.skyBand {
+  --on-bg-strong: #ffffff;
+  --on-bg-soft: rgba(238, 243, 252, 0.94);
+  background:
+    linear-gradient(to top, var(--background), transparent 36px),
+    linear-gradient(to right, rgba(24, 54, 116, 0.5) 50%, transparent 78%),
+    url("/sky/photo/kloofendal.webp") left 25% / max(100%, 1300px) auto
+      no-repeat,
+    #2a4f96;
+}
+.skyBand h1,
+.skyBand p,
+.skyBand a {
+  text-shadow: 0 1px 10px rgba(10, 24, 60, 0.45);
+}
+.skyBand article {
+  background: rgba(10, 18, 38, 0.86);
+}
+.skyBand article * {
+  text-shadow: none;
 }
 
 /* Takes spare height 3:1 with the feature-text band (which gets

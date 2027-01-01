@@ -1,5 +1,6 @@
 import { formatDate, formatDuration } from "@/lib/dates";
-import type { FlightStats } from "@/lib/flight-stats";
+import type { Achievement, FlightStats } from "@/lib/flight-stats";
+import { shortCity } from "@/lib/short-city";
 import { CountUpAs } from "../count-up";
 import { Flag } from "../flights/flag";
 import { Reveal } from "../reveal";
@@ -34,7 +35,17 @@ export function StatsView({
       </p>
     );
   }
-  const earned = stats.achievements.filter((a) => a.earned).length;
+  const earned = stats.achievements.filter((a) => a.earned);
+  // The ones to go for first: those already closest.
+  const toGo = stats.achievements
+    .filter((a) => !a.earned)
+    .sort((a, b) => (b.done ?? 0) - (a.done ?? 0));
+  const near = toGo.slice(0, 3).filter((a) => a.done);
+  const groups = [
+    ["Closest to earning", near],
+    ["Earned", earned],
+    ["Still to go", toGo.slice(near.length)],
+  ] as const;
 
   return (
     <div className="flex flex-col gap-8">
@@ -73,7 +84,7 @@ export function StatsView({
         <MonthlyChart months={stats.monthly} />
       </Reveal>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Reveal as="section" className={card} aria-labelledby="stats-aircraft">
           <h2 id="stats-aircraft" className={heading}>
             Most-flown aircraft
@@ -98,7 +109,7 @@ export function StatsView({
                 <span className="inline-flex items-center gap-1.5">
                   <Flag country={a.country} />
                   {a.code}
-                  {a.city && <span className={muted}>{a.city}</span>}
+                  {a.city && <span className={muted}>{shortCity(a.city)}</span>}
                 </span>
               ),
               value: a.visits,
@@ -162,82 +173,115 @@ export function StatsView({
             Achievements
           </h2>
           <p className={`text-sm tabular-nums ${muted}`}>
-            {earned} of {stats.achievements.length} earned
+            {earned.length} of {stats.achievements.length} earned
           </p>
         </div>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {stats.achievements.map((a, i) => (
-            <li
-              key={a.id}
-              style={{ "--i": i } as React.CSSProperties}
-              className={`m-rise flex gap-3 rounded-xl border p-3 ${
-                a.earned
-                  ? "border-amber-400/60 bg-amber-50 dark:border-amber-400/40 dark:bg-amber-950/30"
-                  : "border-black/[.06] dark:border-white/[.08]"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`m-pop flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                  a.earned
-                    ? "bg-amber-400 text-amber-950"
-                    : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500"
-                }`}
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  {a.earned ? (
-                    <path
-                      d="M3.5 8.5l3 3 6-7"
-                      pathLength={1}
-                      className="m-draw"
-                    />
-                  ) : (
-                    <>
-                      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
-                      <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" />
-                    </>
-                  )}
-                </svg>
-              </span>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <p className="text-sm font-semibold text-black dark:text-zinc-50">
-                  {a.title}
-                  <span className="sr-only">
-                    {a.earned ? " (earned)" : " (not yet earned)"}
-                  </span>
-                </p>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                  {a.description}
-                </p>
-                {!a.earned && a.progress && (
-                  <p className={`text-xs tabular-nums ${muted}`}>
-                    {a.progress}
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        {groups.map(([title, list]) =>
+          list.length > 0 ? (
+            <div key={title} className="flex flex-col gap-2">
+              <h3 className={`text-sm font-medium ${muted}`}>{title}</h3>
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {list.map((a, i) => (
+                  <AchievementCard key={a.id} achievement={a} index={i} />
+                ))}
+              </ul>
+            </div>
+          ) : null,
+        )}
       </Reveal>
     </div>
+  );
+}
+
+function AchievementCard({
+  achievement: a,
+  index,
+}: {
+  achievement: Achievement;
+  index: number;
+}) {
+  const done = Math.min(1, a.done ?? 0);
+  return (
+    <li
+      style={{ "--i": index } as React.CSSProperties}
+      className={`m-rise flex gap-3 rounded-xl border p-3 ${
+        a.earned
+          ? "border-amber-400/60 bg-amber-50 dark:border-amber-400/40 dark:bg-amber-950/30"
+          : "border-black/[.06] dark:border-white/[.08]"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`m-pop flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+          a.earned
+            ? "bg-amber-400 text-amber-950"
+            : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500"
+        }`}
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {a.earned ? (
+            <path d="M3.5 8.5l3 3 6-7" pathLength={1} className="m-draw" />
+          ) : (
+            <>
+              <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+              <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" />
+            </>
+          )}
+        </svg>
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="text-sm font-semibold text-black dark:text-zinc-50">
+          {a.title}
+          <span className="sr-only">
+            {a.earned ? " (earned)" : " (not yet earned)"}
+          </span>
+        </p>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          {a.description}
+        </p>
+        {!a.earned && done > 0 && (
+          <div
+            aria-hidden="true"
+            className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+          >
+            <div
+              className="m-grow-x h-full rounded-full bg-amber-500 dark:bg-gold"
+              style={{ width: `${Math.max(3, done * 100)}%` }}
+            />
+          </div>
+        )}
+        {!a.earned && a.progress && (
+          <p className={`text-xs tabular-nums ${muted}`}>{a.progress}</p>
+        )}
+      </div>
+    </li>
   );
 }
 
 // Columns of hours, one per month, from a single baseline: thin columns
 // (at most 24 px) with rounded tops, a recessive grid, the busiest month
 // labelled, every column's figures on hover, and the same data as a table.
-function MonthlyChart({ months }: { months: FlightStats["monthly"] }) {
-  const W = 640;
-  const H = 210;
+function MonthlyColumns({
+  months,
+  width: W,
+  height: H,
+  className,
+}: {
+  months: FlightStats["monthly"];
+  /** What it's drawn at; near the size it's shown, so its text is too. */
+  width: number;
+  height: number;
+  className: string;
+}) {
   const left = 34;
   const right = 8;
   const top = 18;
@@ -260,89 +304,108 @@ function MonthlyChart({ months }: { months: FlightStats["monthly"] }) {
   const busiest = months.reduce((best, m) => (m.hours > best.hours ? m : best));
 
   return (
-    <div className="flex flex-col gap-2">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="h-auto w-full"
-        role="img"
-        aria-label={`Hours flown each month over the last 12 months; the busiest was ${busiest.label} ${busiest.year} with ${hoursText(busiest.hours)}.`}
-      >
-        {[0, 1, 2, 3, 4].map((i) => {
-          const value = step * i;
-          const gy = y(value);
-          return (
-            <g key={i}>
-              <line
-                x1={left}
-                x2={W - right}
-                y1={gy}
-                y2={gy}
-                className={
-                  i === 0
-                    ? "stroke-zinc-300 dark:stroke-zinc-700"
-                    : "stroke-zinc-200 dark:stroke-zinc-800"
-                }
-                strokeWidth={1}
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className={`h-auto w-full ${className}`}
+      role="img"
+      aria-label={`Hours flown each month over the last 12 months; the busiest was ${busiest.label} ${busiest.year} with ${hoursText(busiest.hours)}.`}
+    >
+      {[0, 1, 2, 3, 4].map((i) => {
+        const value = step * i;
+        const gy = y(value);
+        return (
+          <g key={i}>
+            <line
+              x1={left}
+              x2={W - right}
+              y1={gy}
+              y2={gy}
+              className={
+                i === 0
+                  ? "stroke-zinc-300 dark:stroke-zinc-700"
+                  : "stroke-zinc-200 dark:stroke-zinc-800"
+              }
+              strokeWidth={1}
+            />
+            <text
+              x={left - 6}
+              y={gy}
+              dy="0.32em"
+              textAnchor="end"
+              className="fill-zinc-500 text-[11px] tabular-nums dark:fill-zinc-400"
+            >
+              {value}
+            </text>
+          </g>
+        );
+      })}
+      {months.map((m, i) => {
+        const cx = left + band * i + band / 2;
+        const h = Math.max(0, top + plotH - y(m.hours));
+        const x = cx - barW / 2;
+        const yTop = top + plotH - h;
+        const r = Math.min(4, h, barW / 2);
+        const tip = `${m.label} ${m.year}: ${hoursText(m.hours)}, ${m.flights} flight${m.flights === 1 ? "" : "s"}`;
+        return (
+          <g key={m.key} className="group">
+            <title>{tip}</title>
+            {/* A hit target the whole band's height. */}
+            <rect
+              x={left + band * i}
+              y={top}
+              width={band}
+              height={plotH}
+              fill="transparent"
+            />
+            {h > 0 && (
+              <path
+                d={`M${x},${top + plotH} V${yTop + r} Q${x},${yTop} ${x + r},${yTop} H${x + barW - r} Q${x + barW},${yTop} ${x + barW},${yTop + r} V${top + plotH} Z`}
+                style={{ "--i": i } as React.CSSProperties}
+                className="m-grow-y fill-[#2a78d6] transition-opacity group-hover:opacity-80 dark:fill-[#3987e5]"
               />
+            )}
+            <text
+              x={cx}
+              y={H - 8}
+              textAnchor="middle"
+              className="fill-zinc-500 text-[11px] dark:fill-zinc-400"
+            >
+              {m.label}
+            </text>
+            {m === busiest && m.hours > 0 && (
               <text
-                x={left - 6}
-                y={gy}
-                dy="0.32em"
-                textAnchor="end"
-                className="fill-zinc-500 text-[10px] tabular-nums dark:fill-zinc-400"
-              >
-                {value}
-              </text>
-            </g>
-          );
-        })}
-        {months.map((m, i) => {
-          const cx = left + band * i + band / 2;
-          const h = Math.max(0, top + plotH - y(m.hours));
-          const x = cx - barW / 2;
-          const yTop = top + plotH - h;
-          const r = Math.min(4, h, barW / 2);
-          const tip = `${m.label} ${m.year}: ${hoursText(m.hours)}, ${m.flights} flight${m.flights === 1 ? "" : "s"}`;
-          return (
-            <g key={m.key} className="group">
-              <title>{tip}</title>
-              {/* A hit target the whole band's height. */}
-              <rect
-                x={left + band * i}
-                y={top}
-                width={band}
-                height={plotH}
-                fill="transparent"
-              />
-              {h > 0 && (
-                <path
-                  d={`M${x},${top + plotH} V${yTop + r} Q${x},${yTop} ${x + r},${yTop} H${x + barW - r} Q${x + barW},${yTop} ${x + barW},${yTop + r} V${top + plotH} Z`}
-                  style={{ "--i": i } as React.CSSProperties}
-                  className="m-grow-y fill-[#2a78d6] transition-opacity group-hover:opacity-80 dark:fill-[#3987e5]"
-                />
-              )}
-              <text
-                x={cx}
-                y={H - 8}
+                // Not past the chart's edge, for the last month.
+                x={Math.min(cx, W - right - 14)}
+                y={yTop - 6}
                 textAnchor="middle"
-                className="fill-zinc-500 text-[10px] dark:fill-zinc-400"
+                className="fill-zinc-800 text-[11px] font-semibold tabular-nums dark:fill-zinc-200"
               >
-                {m.label}
+                {hoursText(m.hours)}
               </text>
-              {m === busiest && m.hours > 0 && (
-                <text
-                  x={cx}
-                  y={yTop - 6}
-                  textAnchor="middle"
-                  className="fill-zinc-800 text-[10px] font-semibold tabular-nums dark:fill-zinc-200"
-                >
-                  {hoursText(m.hours)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function MonthlyChart({ months }: { months: FlightStats["monthly"] }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Drawn narrower for a phone, rather than shrunk to fit one. */}
+      <MonthlyColumns
+        months={months}
+        width={320}
+        height={200}
+        className="sm:hidden"
+      />
+      <MonthlyColumns
+        months={months}
+        width={640}
+        height={210}
+        className="hidden sm:block"
+      />
       <details className="text-xs text-zinc-600 dark:text-zinc-400">
         <summary className="cursor-pointer select-none">
           Show as a table

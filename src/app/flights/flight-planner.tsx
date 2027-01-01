@@ -7,6 +7,8 @@ import { ChallengingFlights } from "./challenging-flights";
 import { ConfirmedFlightPanel } from "./confirmed-flight";
 import type { SavedConfirmedFlight } from "./confirmed-flight-actions";
 import { FlightSuggestions } from "./flight-suggestions";
+import type { NextFlight } from "./next-flights";
+import { NextFlightsList } from "./next-flights-list";
 import type { ChallengeCardData, SuggestionRoute } from "./planner-data";
 import { PLANNER_ID, usePlanner, type PlannerTab } from "./planner-context";
 import { RoutePlanner } from "./route-planner";
@@ -25,8 +27,11 @@ export function FlightPlanner({
   favouriteAirline,
   flownRouteKeys,
   savedConfirmedFlight,
+  nextFlights,
 }: {
   quickCodes: string[];
+  /** A few flights to suggest straight away (next-flights.ts). */
+  nextFlights: NextFlight[];
   routes: SuggestionRoute[];
   challenges: ChallengeCardData[];
   defaultAircraft: string;
@@ -61,6 +66,7 @@ export function FlightPlanner({
 
       <ConfirmedFlightPanel saved={savedConfirmedFlight} />
       <RoutePlanner airlines={airlines} />
+      <NextFlightsList flights={nextFlights} />
 
       <div className="flex">
         <div

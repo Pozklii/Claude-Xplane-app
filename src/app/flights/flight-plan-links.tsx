@@ -14,7 +14,7 @@ export function FlightPlanLinks({
   const route = new URLSearchParams({ from, to });
   const brief = new URLSearchParams({ from, to, airline, aircraft });
   const link =
-    "inline-flex items-center gap-1.5 rounded-full border border-black/[.08] px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]";
+    "inline-flex items-center gap-1.5 rounded-full border border-black/[.08] px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10";
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap gap-2">

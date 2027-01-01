@@ -19,7 +19,7 @@ export default async function ImportPage() {
 
   return (
     <>
-      <section className={styles.page}>
+      <section className={`${styles.page} ${styles.skyBand}`}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-6 py-12">
           <h1
             className={`${styles.introHeading} m-rise text-3xl font-semibold`}

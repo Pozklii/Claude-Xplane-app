@@ -25,7 +25,7 @@ export function LoginForm() {
   );
 
   return (
-    <div className="flex flex-1 items-center justify-center bg-zinc-50 px-6 py-24 font-sans dark:bg-black">
+    <div className="flex flex-1 items-center justify-center bg-zinc-50 px-6 py-24 font-sans dark:bg-background">
       <div className="m-rise flex w-full max-w-sm flex-col gap-10">
         <div className="flex flex-col gap-1 text-center">
           <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
@@ -79,7 +79,7 @@ export function LoginForm() {
           <button
             type="submit"
             disabled={loginPending}
-            className="rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] disabled:opacity-60 dark:hover:bg-[#ccc]"
+            className="rounded-full bg-gold px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-gold-bright disabled:opacity-60"
           >
             {loginPending ? "Signing in…" : "Sign in"}
           </button>
@@ -123,7 +123,7 @@ export function LoginForm() {
           <button
             type="submit"
             disabled={signupPending}
-            className="rounded-full border border-black/[.08] px-5 py-2 text-sm font-medium text-black transition-colors hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-50 dark:hover:bg-[#1a1a1a]"
+            className="rounded-full border border-black/[.08] px-5 py-2 text-sm font-medium text-black transition-colors hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-50 dark:hover:bg-white/10"
           >
             {signupPending ? "Creating account…" : "Create account"}
           </button>

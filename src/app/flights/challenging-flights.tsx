@@ -124,7 +124,7 @@ function ChallengingNow() {
               <button
                 type="button"
                 onClick={() => updatePlan({ to: entry.icao })}
-                className="mt-1 rounded-full border border-black/[.08] px-2.5 py-1 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-[#1a1a1a]"
+                className="mt-1 rounded-full border border-black/[.08] px-2.5 py-1 text-xs text-zinc-700 transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10"
               >
                 Plan a flight here
               </button>
@@ -234,7 +234,7 @@ export function ChallengingFlights({
                         aircraft: challenge.route.aircraft,
                       })
                     }
-                    className="ml-auto shrink-0 rounded-full bg-blue-600 px-2.5 py-1 font-medium text-white transition-colors hover:bg-blue-700"
+                    className="ml-auto shrink-0 rounded-full bg-gold px-2.5 py-1 font-medium text-ink transition-colors hover:bg-gold-bright"
                   >
                     Plan this flight
                   </button>

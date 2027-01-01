@@ -2,7 +2,26 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #16203a;
+}
+
+/* The landing page's sky and gold, for the whole app: its button colour,
+   and greys with a little of the sky's blue in them. */
+@theme {
+  --color-gold: #f3d29a;
+  --color-gold-bright: #fbeccd;
+  --color-ink: #1b1730;
+  --color-zinc-50: #f5f7fc;
+  --color-zinc-100: #ebeff8;
+  --color-zinc-200: #dbe1ee;
+  --color-zinc-300: #c2cbde;
+  --color-zinc-400: #98a4bf;
+  --color-zinc-500: #616d8a;
+  --color-zinc-600: #4b5773;
+  --color-zinc-700: #37425e;
+  --color-zinc-800: #263253;
+  --color-zinc-900: #18233f;
+  --color-zinc-950: #0f1830;
 }
 
 @theme inline {
@@ -14,15 +33,29 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #0a1226;
+    --foreground: #e9eef8;
+    /* The small print, lighter on the dark ground. */
+    --color-zinc-500: #8b98b6;
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Everything a little larger on a big monitor (sizes here are in rem). */
+@media (min-width: 1600px) and (min-height: 860px) {
+  html {
+    font-size: 17.5px;
+  }
+}
+@media (min-width: 1900px) and (min-height: 920px) {
+  html {
+    font-size: 19px;
+  }
 }
 
 /* The Flight Plan route panel, briefly ringed when a suggested route or a
@@ -179,18 +212,6 @@ a[class*="rounded-full"]:active {
   }
 }
 
-/* A plane flying its route once (route-line.tsx). */
-.m-fly {
-  offset-rotate: auto;
-  offset-distance: 100%;
-  animation: mFly 1.9s 150ms cubic-bezier(0.45, 0, 0.25, 1) backwards;
-}
-@keyframes mFly {
-  from {
-    offset-distance: 0%;
-  }
-}
-
 /* A live dot, for a flight waiting to be flown. */
 .m-ping {
   animation: mPing 2s ease-out infinite;
@@ -291,18 +312,17 @@ a[class*="rounded-full"]:active {
 
 @media (prefers-reduced-motion: reduce) {
   [class*="m-"]:is(
-      .m-rise,
-      .m-fade,
-      .m-pop,
-      .m-shake,
-      .m-grow-x,
-      .m-grow-y,
-      .m-draw,
-      .m-new,
-      .m-fly,
-      .m-ping,
-      .m-skeleton
-    ) {
+    .m-rise,
+    .m-fade,
+    .m-pop,
+    .m-shake,
+    .m-grow-x,
+    .m-grow-y,
+    .m-draw,
+    .m-new,
+    .m-ping,
+    .m-skeleton
+  ) {
     animation: none;
   }
   .m-ping {

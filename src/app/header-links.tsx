@@ -38,7 +38,7 @@ export function HeaderLinks() {
           <ViewTransition name="nav-mark" share="nav-mark" default="none">
             <span
               aria-hidden="true"
-              className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-sky-500"
+              className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-amber-500 dark:bg-gold"
             />
           </ViewTransition>
         )}

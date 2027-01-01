@@ -25,10 +25,13 @@ export function FlightMedia({
   flightId,
   userId,
   items,
+  children,
 }: {
   flightId: string;
   userId: string;
   items: MediaItem[];
+  /** Goes beside the button. */
+  children?: React.ReactNode;
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -152,19 +155,39 @@ export function FlightMedia({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <input
           ref={inputRef}
           type="file"
           accept="image/*,video/*"
           multiple
-          disabled={busy !== null}
+          hidden
           onChange={(e) => handleFiles(e.target.files)}
-          className="text-xs text-zinc-600 file:mr-2 file:rounded-full file:border file:border-black/[.08] file:bg-white file:px-2 file:py-1 file:text-xs file:font-medium file:text-black dark:text-zinc-400 dark:file:border-white/[.145] dark:file:bg-zinc-950 dark:file:text-zinc-50"
         />
-        {busy === "uploading" && (
-          <span className="m-fade text-xs text-zinc-500">Uploading…</span>
-        )}
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={busy !== null}
+          className="inline-flex items-center gap-1.5 rounded-full border border-black/[.08] px-3 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-300 dark:hover:bg-white/10"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2 5.5h2.6L5.8 3.5h4.4l1.2 2H14v7.5H2z" />
+            <circle cx="8" cy="9" r="2.2" />
+          </svg>
+          <span aria-live="polite">
+            {busy === "uploading" ? "Uploading…" : "Add photos"}
+          </span>
+        </button>
+        {children}
       </div>
       {error && (
         <p

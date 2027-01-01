@@ -4,7 +4,7 @@ import { useState } from "react";
 import { deleteFlight } from "./actions";
 
 const button =
-  "rounded-full border border-black/[.08] px-3 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-[#1a1a1a]";
+  "rounded-full border border-black/[.08] px-3 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-black/[.04] disabled:opacity-60 dark:border-white/[.145] dark:text-zinc-400 dark:hover:bg-white/10";
 
 /** A flight's Delete button, which asks first: deleting takes its photos
  * with it and can't be undone. */

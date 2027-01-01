@@ -27,6 +27,8 @@ export type Achievement = {
   earned: boolean;
   /** How far along an unearned one is, e.g. "4 of 6". */
   progress?: string;
+  /** The same as a share of the way there, 0 to 1. */
+  done?: number;
 };
 
 // The six inhabited continents, by countries-list's codes.
@@ -201,6 +203,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Log 10 flights.",
       earned: flights.length >= 10,
       progress: of(flights.length, 10),
+      done: flights.length / 10,
     },
     {
       id: "fifty",
@@ -208,6 +211,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Log 50 flights.",
       earned: flights.length >= 50,
       progress: of(flights.length, 50),
+      done: flights.length / 50,
     },
     {
       id: "hundred",
@@ -215,6 +219,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Log 100 flights.",
       earned: flights.length >= 100,
       progress: of(flights.length, 100),
+      done: flights.length / 100,
     },
     {
       id: "hundred-hours",
@@ -222,6 +227,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Fly 100 hours in all.",
       earned: totalHours >= 100,
       progress: `${Math.floor(Math.min(totalHours, 100))} of 100 h`,
+      done: totalHours / 100,
     },
     {
       id: "hundred-in-type",
@@ -231,6 +237,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       progress: bestType
         ? `${Math.floor(Math.min(bestType.hours, 100))} of 100 h in the ${bestType.name}`
         : undefined,
+      done: (bestType?.hours ?? 0) / 100,
     },
     {
       id: "continents",
@@ -239,6 +246,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
         "Fly to or from Africa, Asia, Europe, North and South America, and Oceania.",
       earned: continents.length === 6,
       progress: of(continents.length, 6),
+      done: continents.length / 6,
     },
     {
       id: "countries",
@@ -246,6 +254,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Fly to or from 10 countries.",
       earned: countryCodes.size >= 10,
       progress: of(countryCodes.size, 10),
+      done: countryCodes.size / 10,
     },
     {
       id: "lukla",
@@ -260,6 +269,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Land at 5 of the famously challenging airports.",
       earned: challenging.size >= 5,
       progress: of(challenging.size, 5),
+      done: challenging.size / 5,
     },
     {
       id: "long-haul",
@@ -267,6 +277,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Fly a single flight of 5,000 nm or more.",
       earned: longestNm >= 5000,
       progress: `Longest so far ${Math.round(longestNm).toLocaleString("en-US")} nm`,
+      done: longestNm / 5000,
     },
     {
       id: "around-the-world",
@@ -274,6 +285,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Fly the Earth's circumference, 21,639 nm, in all.",
       earned: totalNm >= AROUND_THE_WORLD_NM,
       progress: of(Math.round(totalNm), AROUND_THE_WORLD_NM) + " nm",
+      done: totalNm / AROUND_THE_WORLD_NM,
     },
     {
       id: "night",
@@ -281,6 +293,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       description: "Log 5 flights flown at night.",
       earned: nightFlights >= 5,
       progress: of(nightFlights, 5),
+      done: nightFlights / 5,
     },
     {
       id: "twilight",
@@ -296,6 +309,7 @@ export function flightStats(flights: StatsFlight[], today: string) {
       progress: Number.isFinite(softest)
         ? `Softest so far ${softest} fpm`
         : "Log a landing rate to qualify",
+      done: Number.isFinite(softest) ? 60 / Math.max(softest, 1) : 0,
     },
   ];
 

@@ -30,7 +30,7 @@ const FlightGlobe = dynamic(loadGlobe, {
   loading: () => (
     <div
       role="status"
-      className="absolute inset-0 flex items-center justify-center text-sm text-white/50 lg:pl-[540px]"
+      className="absolute inset-0 flex items-center justify-center text-sm text-white/50 lg:pl-[33.75rem]"
     >
       <span className="m-fade">Loading the map…</span>
     </div>
@@ -158,7 +158,7 @@ export function CustomizableGlobe({
           zoomed in; clicks between the panels reach the map. */}
       <div
         ref={columnRef}
-        className="contents lg:pointer-events-none lg:relative lg:z-10 lg:flex lg:flex-col lg:gap-6 lg:px-6 lg:pt-10 lg:w-[540px] lg:bg-[linear-gradient(to_right,rgb(2_3_4/0.92),rgb(2_3_4/0.78)_50%,transparent)] lg:pb-16 lg:pr-20"
+        className="contents lg:pointer-events-none lg:relative lg:z-10 lg:flex lg:flex-col lg:gap-6 lg:px-6 lg:pt-10 lg:w-[33.75rem] lg:bg-[linear-gradient(to_right,rgb(10_18_38/0.94),rgb(10_18_38/0.8)_50%,transparent)] lg:pb-16 lg:pr-20"
       >
         {/* Own wrapper: see LandingShowcase. */}
         <div className="relative z-10 order-1 max-w-md px-6 pb-6 pt-10 lg:pointer-events-auto lg:p-0">
@@ -191,7 +191,7 @@ export function CustomizableGlobe({
         <FlightList
           details={details}
           arcColor={arcColor}
-          className={`order-5 mx-6 mb-10 mt-6 lg:pointer-events-auto lg:m-0 lg:max-w-md ${selected ? "lg:hidden" : ""}`}
+          className={`order-5 mx-6 mb-10 mt-6 lg:pointer-events-auto lg:m-0 lg:max-w-md ${selected ? "lg:hidden!" : ""}`}
         />
       </div>
 

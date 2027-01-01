@@ -62,7 +62,7 @@
   overflow: hidden;
   aspect-ratio: 16 / 9;
   border-radius: 8px;
-  background: #07121c;
+  background: #101d3a;
 }
 .thumb > img {
   display: block;
@@ -81,7 +81,7 @@
       color-mix(in srgb, var(--arc-color) 55%, transparent),
       transparent 70%
     ),
-    color-mix(in srgb, var(--arc-color) 22%, #07121c);
+    color-mix(in srgb, var(--arc-color) 22%, #101d3a);
 }
 
 /* Always visible (not hover-only) so it's obvious a thumbnail can be
@@ -95,10 +95,10 @@
   gap: 6px;
   padding: 5px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--on-bg-strong);
-  background: rgba(2, 3, 4, 0.72);
+  background: rgba(10, 18, 38, 0.72);
   border: 1px solid rgba(143, 208, 245, 0.28);
   backdrop-filter: blur(4px);
   transition:
@@ -114,7 +114,7 @@
   stroke-linejoin: round;
 }
 .thumbButton:hover {
-  background: rgba(2, 3, 4, 0.9);
+  background: rgba(10, 18, 38, 0.9);
   border-color: var(--accent-bright);
 }
 .thumbButton:focus-visible,
@@ -127,7 +127,7 @@
 .picker {
   padding: 12px;
   border-radius: 10px;
-  background: rgba(2, 3, 4, 0.5);
+  background: rgba(10, 18, 38, 0.5);
   border: 1px solid rgba(143, 208, 245, 0.14);
   animation: rise 280ms cubic-bezier(0.16, 0.84, 0.44, 1) both;
 }
@@ -137,7 +137,7 @@
   overflow: hidden;
   border-radius: 6px;
   border: 1px solid rgba(143, 208, 245, 0.18);
-  background: #07121c;
+  background: #101d3a;
 }
 .pickerTile img {
   width: 100%;
@@ -213,7 +213,7 @@
   color: var(--on-bg-soft);
   border-radius: 999px;
   padding: 2px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .close:hover {
   color: var(--on-bg-strong);
@@ -273,7 +273,7 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: 14px;
-  background: rgba(8, 16, 24, 0.6);
+  background: rgba(16, 28, 56, 0.6);
   border: 1px solid rgba(143, 208, 245, 0.14);
 }
 .listRows {
@@ -282,7 +282,7 @@
 }
 @media (min-width: 1024px) {
   .listRows {
-    max-height: max(220px, calc(100svh - 430px));
+    max-height: max(220px, calc(100svh - 26.5rem));
   }
 }
 .listRows > li + li {
@@ -295,7 +295,7 @@
   gap: 2px 12px;
   padding: 11px 14px;
   text-align: left;
-  font-size: 15px;
+  font-size: 0.95rem;
   /* Within its row, which has no room around it to give. */
   scale: none !important;
 }
